@@ -11,10 +11,63 @@ Supports two modes:
 from __future__ import annotations
 
 import shutil
-import xml.etree.ElementTree as ET
+import xml.parsers.expat
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
+
+
+class _XmlNode:
+    """Lightweight XML tree node built via `xml.parsers.expat` (bundled in Decky's PyInstaller runtime)."""
+
+    __slots__ = ("tag", "attrib", "text", "children")
+
+    def __init__(self, tag: str, attrib: dict[str, str]) -> None:
+        self.tag = tag
+        self.attrib = attrib
+        self.text = ""
+        self.children: list[_XmlNode] = []
+
+    def __iter__(self):
+        return iter(self.children)
+
+    def iter(self):
+        yield self
+        for child in self.children:
+            yield from child.iter()
+
+
+def _parse_xml_file(xml_path: Path) -> _XmlNode:
+    raw = xml_path.read_bytes()
+    stack: list[_XmlNode] = []
+    root: _XmlNode | None = None
+
+    def start_element(name: str, attrs: dict[str, str]) -> None:
+        nonlocal root
+        node = _XmlNode(name, dict(attrs))
+        if stack:
+            stack[-1].children.append(node)
+        else:
+            root = node
+        stack.append(node)
+
+    def end_element(_name: str) -> None:
+        if stack:
+            stack.pop()
+
+    def char_data(data: str) -> None:
+        if stack:
+            stack[-1].text += data
+
+    parser = xml.parsers.expat.ParserCreate()
+    parser.StartElementHandler = start_element
+    parser.EndElementHandler = end_element
+    parser.CharacterDataHandler = char_data
+    parser.Parse(raw, True)
+
+    if root is None:
+        raise ValueError(f"Empty or invalid XML document: {xml_path}")
+    return root
 
 
 @dataclass
@@ -62,7 +115,7 @@ def find_fomod_config_xml(extracted_root: Path) -> Path | None:
     return None
 
 
-def _parse_files_node(files_elem: ET.Element | None) -> list[tuple[str, str, bool]]:
+def _parse_files_node(files_elem: _XmlNode | None) -> list[tuple[str, str, bool]]:
     if files_elem is None:
         return []
     items: list[tuple[str, str, bool]] = []
@@ -76,8 +129,7 @@ def _parse_files_node(files_elem: ET.Element | None) -> list[tuple[str, str, boo
 
 
 def parse_fomod(xml_path: Path) -> FomodConfig:
-    tree = ET.parse(xml_path)
-    root = tree.getroot()
+    root = _parse_xml_file(xml_path)
 
     module_name = "FOMOD Installer"
     required_files: list[tuple[str, str, bool]] = []
