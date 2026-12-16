@@ -15,7 +15,6 @@ import {
   DetectedGame,
   InstalledMod,
   NexusCollectionSearchItem,
-  NexusModDetails,
   NexusModFileItem,
   NexusModSearchItem,
   PendingFomodSession,
@@ -25,7 +24,6 @@ import {
   apiEnqueueSingleMod,
   apiGetDownloadQueue,
   apiGetMods,
-  apiGetNexusModDetails,
   apiGetNexusModFiles,
   apiGetPendingFomods,
   apiGetStatus,
@@ -70,8 +68,6 @@ export const FullscreenManager: FC = () => {
   const [expandedModId, setExpandedModId] = useState<number | null>(null);
   const [modFilesMap, setModFilesMap] = useState<Record<number, NexusModFileItem[]>>({});
   const [loadingFilesModId, setLoadingFilesModId] = useState<number | null>(null);
-  const [activeDetails, setActiveDetails] = useState<NexusModDetails | null>(null);
-  const [detailsLoading, setDetailsLoading] = useState<boolean>(false);
 
   // Collections state
   const [collectionSlug, setCollectionSlug] = useState<string>("");
@@ -180,35 +176,6 @@ export const FullscreenManager: FC = () => {
       void apiStopQrPairing();
     };
   }, []);
-
-  const handleOpenModDetails = async (modId: number) => {
-    if (!selectedGame) return;
-    setDetailsLoading(true);
-    try {
-      const [details, files] = await Promise.all([
-        apiGetNexusModDetails(selectedGame.nexus_domain, modId),
-        modFilesMap[modId]
-          ? Promise.resolve(modFilesMap[modId])
-          : apiGetNexusModFiles(selectedGame.nexus_domain, modId),
-      ]);
-      setModFilesMap((prev) => ({ ...prev, [modId]: files }));
-      if (details) {
-        setActiveDetails(details);
-      } else {
-        toaster.toast({
-          title: "DeckMod: Mod Not Found",
-          body: `Could not load details for Mod #${modId}.`,
-        });
-      }
-    } catch (err) {
-      toaster.toast({
-        title: "DeckMod: Details Error",
-        body: formatError(err),
-      });
-    } finally {
-      setDetailsLoading(false);
-    }
-  };
 
   const handleToggleModFiles = async (mod: NexusModSearchItem) => {
     if (!selectedGame) return;
@@ -322,177 +289,9 @@ export const FullscreenManager: FC = () => {
             selectedOption={selectedGame?.app_id ?? games[0].app_id}
             onChange={(opt) => {
               const nextId = Number(opt.data);
-              setActiveDetails(null);
               void reloadAll(nextId);
             }}
           />
-        </div>
-      )}
-
-      {activeDetails && selectedGame && (
-        <div
-          style={{
-            background: "#101822",
-            border: "2px solid #1a9fff",
-            borderRadius: "14px",
-            padding: "18px",
-            marginBottom: "18px",
-          }}
-        >
-          <Focusable
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: "12px",
-              marginBottom: "12px",
-            }}
-          >
-            <div style={{ flex: 1 }}>
-              <div style={{ fontSize: "12px", color: "#66c0f4", fontWeight: 700 }}>
-                MOD DETAILS &bull; #{activeDetails.mod_id}
-              </div>
-              <h2 style={{ margin: "4px 0 2px 0", fontSize: "20px", color: "#fff" }}>
-                {activeDetails.name}{" "}
-                <span style={{ fontSize: "13px", color: "#66c0f4" }}>
-                  v{activeDetails.version}
-                </span>
-              </h2>
-              <div style={{ fontSize: "12px", color: "#8f98a0" }}>
-                by {activeDetails.author} &bull; {formatCompactCount(activeDetails.endorsements)}{" "}
-                endorsements &bull; {formatCompactCount(activeDetails.downloads)} downloads
-              </div>
-            </div>
-
-            <DialogButton
-              style={{ width: "210px", minWidth: "210px", background: "#da8e35", color: "#111" }}
-              onClick={() => Navigation.NavigateToExternalWeb(activeDetails.web_url)}
-            >
-              Open Web Page (Popup)
-            </DialogButton>
-            <DialogButton
-              style={{ width: "130px", minWidth: "130px" }}
-              onClick={() => setActiveDetails(null)}
-            >
-              Close
-            </DialogButton>
-          </Focusable>
-
-          {activeDetails.picture_url && (
-            <img
-              src={activeDetails.picture_url}
-              alt={activeDetails.name}
-              onError={(e) => {
-                e.currentTarget.style.display = "none";
-              }}
-              style={{
-                width: "100%",
-                maxHeight: "200px",
-                objectFit: "cover",
-                borderRadius: "10px",
-                marginBottom: "12px",
-              }}
-            />
-          )}
-
-          {activeDetails.requirements.length > 0 && (
-            <div
-              style={{
-                background: "#16202d",
-                borderRadius: "10px",
-                padding: "12px",
-                marginBottom: "12px",
-              }}
-            >
-              <div
-                style={{
-                  fontSize: "13px",
-                  fontWeight: 700,
-                  color: "#f0ad4e",
-                  marginBottom: "8px",
-                }}
-              >
-                Required Mods / Dependencies ({activeDetails.requirements.length})
-              </div>
-              <Focusable style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                {activeDetails.requirements.map((req, rIdx) => (
-                  <DialogButton
-                    key={`${req.mod_id}_${rIdx}`}
-                    style={{ width: "auto", padding: "6px 12px", fontSize: "12px" }}
-                    onClick={() => {
-                      if (req.mod_id > 0 && !req.is_external) {
-                        void handleOpenModDetails(req.mod_id);
-                      } else {
-                        Navigation.NavigateToExternalWeb(activeDetails.web_url);
-                      }
-                    }}
-                  >
-                    {req.name}
-                    {req.mod_id > 0 && !req.is_external ? " (View)" : " (External)"}
-                  </DialogButton>
-                ))}
-              </Focusable>
-            </div>
-          )}
-
-          <div
-            style={{
-              background: "#0e141b",
-              borderRadius: "10px",
-              padding: "12px 14px",
-              maxHeight: "220px",
-              overflowY: "auto",
-              whiteSpace: "pre-wrap",
-              fontSize: "13px",
-              lineHeight: 1.45,
-              color: "#dce4ec",
-              marginBottom: "12px",
-            }}
-          >
-            {activeDetails.description_text ||
-              activeDetails.summary ||
-              "No description provided. Tap 'Open Web Page (Popup)' to view the full Nexus page."}
-          </div>
-
-          <div style={{ fontSize: "13px", fontWeight: 700, color: "#66c0f4", marginBottom: "8px" }}>
-            Downloadable Files
-          </div>
-          {(modFilesMap[activeDetails.mod_id] ?? []).slice(0, 6).map((f) => (
-            <Focusable
-              key={f.file_id}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: "12px",
-                background: "#16202d",
-                borderRadius: "8px",
-                padding: "10px 12px",
-                marginBottom: "8px",
-              }}
-            >
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: "14px", fontWeight: 600 }}>
-                  [{f.category_name}] {f.name} (v{f.version})
-                </div>
-                <div style={{ fontSize: "12px", color: "#8f98a0" }}>
-                  {formatFileSizeKb(f.size_kb)}
-                  {f.description ? ` • ${f.description.slice(0, 90)}` : ""}
-                </div>
-              </div>
-              <DialogButton
-                style={{
-                  width: "180px",
-                  minWidth: "180px",
-                  background: "#1a9fff",
-                  color: "#fff",
-                }}
-                onClick={() => void handleDownloadModFile(activeDetails, f)}
-              >
-                Slow Download
-              </DialogButton>
-            </Focusable>
-          ))}
         </div>
       )}
 
@@ -636,14 +435,7 @@ export const FullscreenManager: FC = () => {
 
                               <div style={{ display: "flex", gap: "8px", flexShrink: 0 }}>
                                 <DialogButton
-                                  style={{ width: "110px", minWidth: "110px" }}
-                                  disabled={detailsLoading}
-                                  onClick={() => void handleOpenModDetails(mod.mod_id)}
-                                >
-                                  Details
-                                </DialogButton>
-                                <DialogButton
-                                  style={{ width: "115px", minWidth: "115px" }}
+                                  style={{ width: "120px", minWidth: "120px" }}
                                   onClick={() =>
                                     Navigation.NavigateToExternalWeb(
                                       mod.web_url ||
@@ -654,10 +446,10 @@ export const FullscreenManager: FC = () => {
                                   Web Page
                                 </DialogButton>
                                 <DialogButton
-                                  style={{ width: "125px", minWidth: "125px" }}
+                                  style={{ width: "135px", minWidth: "135px" }}
                                   onClick={() => void handleToggleModFiles(mod)}
                                 >
-                                  {isExpanded ? "Hide Files" : "Files"}
+                                  {isExpanded ? "Hide Files" : "Select File"}
                                 </DialogButton>
                               </div>
                             </Focusable>
