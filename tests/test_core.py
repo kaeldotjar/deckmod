@@ -39,13 +39,13 @@ class DeckModCoreTests(unittest.TestCase):
             db = DeckModDB(base / "deckmod.sqlite3")
             db.upsert_game(1091500, "cyberpunk2077", "Cyberpunk 2077", str(game_dir), None, str(staging))
 
-            # Mod 1 (prioridade menor) usa minusculas 'archive/pc' e sobrescreve base.archive
+            # Mod 1 (lower priority) uses lowercase 'archive/pc' and overwrites base.archive
             mod1_dir = staging / "mod_1"
             (mod1_dir / "archive" / "pc").mkdir(parents=True)
             (mod1_dir / "archive" / "pc" / "base.archive").write_text("MOD_1", encoding="utf-8")
             (mod1_dir / "archive" / "pc" / "extra.archive").write_text("EXTRA_1", encoding="utf-8")
 
-            # Mod 2 (prioridade maior) vence o conflito em extra.archive e injeta winmm.dll
+            # Mod 2 (higher priority) wins the conflict on extra.archive and injects winmm.dll
             mod2_dir = staging / "mod_2"
             (mod2_dir / "archive" / "pc").mkdir(parents=True)
             (mod2_dir / "archive" / "pc" / "extra.archive").write_text("EXTRA_2_WINNER", encoding="utf-8")
@@ -62,7 +62,7 @@ class DeckModCoreTests(unittest.TestCase):
             self.assertEqual(res["deployed_files"], 3)
             self.assertEqual(res["active_dlls"], ["winmm"])
             self.assertEqual(vanilla_file.read_text(encoding="utf-8"), "MOD_1")
-            # Deve ter reutilizado a pasta 'Archive/PC' existente em vez de criar 'archive/pc'
+            # Must reuse existing 'Archive/PC' directory instead of creating lowercase 'archive/pc'
             self.assertEqual(
                 (game_dir / "Archive" / "PC" / "extra.archive").read_text(encoding="utf-8"),
                 "EXTRA_2_WINNER",
@@ -71,7 +71,7 @@ class DeckModCoreTests(unittest.TestCase):
             launch_opts = build_proton_launch_options("mangohud %command%", cp_def, ["winmm"], game_dir)
             self.assertEqual(launch_opts, 'WINEDLLOVERRIDES="winmm=n,b" mangohud %command%')
 
-            # Ativa Modo Vanilla / Online Seguro -> restaura arquivo original e remove mods
+            # Enable Vanilla / Safe Online Mode -> restores original file and removes mods
             deployer.purge_deployment(1091500, game_dir)
             self.assertEqual(vanilla_file.read_text(encoding="utf-8"), "VANILLA_CONTENT")
             self.assertFalse((game_dir / "Archive" / "PC" / "extra.archive").exists())
@@ -93,12 +93,12 @@ class DeckModCoreTests(unittest.TestCase):
                 <file source="core\\main.esp" destination="main.esp" />
               </requiredInstallFiles>
               <installSteps>
-                <installStep name="Qualidade">
+                <installStep name="Quality">
                   <optionalFileGroups>
-                    <group name="Texturas" type="SelectExactlyOne">
+                    <group name="Textures" type="SelectExactlyOne">
                       <plugins>
                         <plugin name="2K Steam Deck">
-                          <description>Ideal para 800p</description>
+                          <description>Ideal for 800p</description>
                           <files>
                             <folder source="opt_2k" destination="textures" />
                           </files>
@@ -122,7 +122,7 @@ class DeckModCoreTests(unittest.TestCase):
             copied = apply_fomod_choices(
                 pkg,
                 cfg,
-                {"Qualidade": {"Texturas": ["2K Steam Deck"]}},
+                {"Quality": {"Textures": ["2K Steam Deck"]}},
                 out_dir,
             )
             self.assertEqual(copied, 2)

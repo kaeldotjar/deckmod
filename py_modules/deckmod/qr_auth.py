@@ -1,12 +1,12 @@
 """
-Servidor HTTP temporario na rede local (LAN/Wi-Fi) para autenticar a conta
-gratuita do Nexus Mods escaneando um QR Code com o celular.
+Ephemeral local network (LAN/Wi-Fi) HTTP server to authenticate a Free Nexus Mods
+account by scanning a QR Code with a phone.
 
-Seguranca:
-- Escuta apenas durante a janela de pareamento (expira sozinho em 5 minutos).
-- Protegido por token criptografico de uso unico na URL (?t=...) + PIN visual de 4 digitos.
-- Valida a API Key antes de encerrar: se o usuario colar algo errado no celular,
-  pode corrigir na mesma tela; assim que valida com sucesso, encerra a porta TCP na hora.
+Security:
+- Listens only during the pairing window (auto-expires after 5 minutes).
+- Protected by a single-use cryptographic URL token (?t=...) + 4-digit visual PIN.
+- Validates the API Key before shutting down: if the user pastes the wrong key on
+  their phone, they can retry on the same screen; once validated, the TCP port closes immediately.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from .qr_svg import generate_qr_svg_data_uri
 
 
 def detect_lan_ipv4() -> str:
-    """Descobre o IPv4 da interface Wi-Fi/LAN ativa sem transmitir pacotes."""
+    """Discovers the active Wi-Fi/LAN IPv4 address without transmitting packets."""
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.connect(("10.255.255.255", 1))
@@ -59,11 +59,11 @@ def _render_mobile_html(token: str, pin: str) -> str:
     safe_token = html.escape(token, quote=True)
     safe_pin = html.escape(pin)
     return f"""<!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
-  <title>DeckMod - Login Nexus Mods</title>
+  <title>DeckMod - Nexus Mods Login</title>
   <style>
     * {{ box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
     body {{ margin: 0; background: #0e141b; color: #eef2f7; padding: 20px; display: flex; justify-content: center; }}
@@ -91,25 +91,25 @@ def _render_mobile_html(token: str, pin: str) -> str:
 <body>
   <div class="card">
     <span class="badge">DeckMod &bull; SteamOS</span>
-    <h1>Conectar Conta Nexus Mods</h1>
-    <p>Confira se o PIN abaixo e o mesmo exibido na tela do seu Steam Deck:</p>
+    <h1>Connect Nexus Mods Account</h1>
+    <p>Verify that the PIN below matches the one displayed on your Steam Deck screen:</p>
     <div class="pin-box">
-      <div class="pin-label">PIN de Confirmacao</div>
+      <div class="pin-label">Confirmation PIN</div>
       <div class="pin-code">{safe_pin}</div>
     </div>
 
     <a class="btn btn-nexus" href="https://www.nexusmods.com/users/myaccount?tab=api+access" target="_blank" rel="noopener noreferrer">
-      1. Abrir Pagina de API Key no Nexus
+      1. Open Nexus API Key Page
     </a>
-    <p style="font-size:13px; margin-top:-8px;">Role ate o final da pagina do Nexus em <strong>Personal API Key</strong>, copie a chave e cole abaixo:</p>
+    <p style="font-size:13px; margin-top:-8px;">Scroll to the bottom of the Nexus page under <strong>Personal API Key</strong>, copy the key, and paste it below:</p>
 
     <form id="authForm">
       <label for="apiKey">Personal API Key</label>
       <div class="input-row">
-        <input id="apiKey" name="apiKey" type="password" placeholder="Cole sua chave aqui..." autocomplete="off" required />
-        <button type="button" class="btn-paste" id="pasteBtn">Colar</button>
+        <input id="apiKey" name="apiKey" type="password" placeholder="Paste your key here..." autocomplete="off" required />
+        <button type="button" class="btn-paste" id="pasteBtn">Paste</button>
       </div>
-      <button type="submit" class="btn btn-submit" id="submitBtn">2. Enviar para o Steam Deck</button>
+      <button type="submit" class="btn btn-submit" id="submitBtn">2. Send to Steam Deck</button>
     </form>
     <div id="statusBox" class="status"></div>
   </div>
@@ -135,7 +135,7 @@ def _render_mobile_html(token: str, pin: str) -> str:
       const key = input.value.trim();
       if (!key) return;
       submitBtn.disabled = true;
-      submitBtn.textContent = "Validando no Nexus Mods...";
+      submitBtn.textContent = "Validating with Nexus Mods...";
       statusBox.className = "status";
 
       try {{
@@ -146,16 +146,16 @@ def _render_mobile_html(token: str, pin: str) -> str:
         }});
         const data = await resp.json();
         if (!resp.ok || !data.ok) {{
-          throw new Error(data.error || "Chave invalida ou recusada pelo Nexus.");
+          throw new Error(data.error || "Invalid key or rejected by Nexus.");
         }}
         statusBox.className = "status ok";
-        statusBox.textContent = "Conectado como " + data.user_name + " (" + (data.is_premium ? "Premium" : "Conta Gratuita") + ")! Voce ja pode fechar esta aba.";
-        submitBtn.textContent = "Steam Deck Conectado!";
+        statusBox.textContent = "Connected as " + data.user_name + " (" + (data.is_premium ? "Premium" : "Free Account") + ")! You may now close this tab.";
+        submitBtn.textContent = "Steam Deck Connected!";
       }} catch (err) {{
         statusBox.className = "status err";
         statusBox.textContent = err.message;
         submitBtn.disabled = false;
-        submitBtn.textContent = "2. Enviar para o Steam Deck";
+        submitBtn.textContent = "2. Send to Steam Deck";
       }}
     }});
   </script>
@@ -274,7 +274,7 @@ class QrPairingServer:
                         writer,
                         403,
                         "text/plain; charset=utf-8",
-                        b"Sessao expirada ou QR Code invalido. Gere um novo QR Code no Steam Deck.",
+                        b"Session expired or invalid QR Code. Please generate a new QR Code on your Steam Deck.",
                     )
                     return
 
@@ -288,11 +288,11 @@ class QrPairingServer:
                 api_key = str(payload.get("api_key") or "").strip()
 
                 if not self.is_running or not secrets.compare_digest(req_token, self._token):
-                    await self._send_json(writer, 403, {"ok": False, "error": "Sessao de QR Code expirada."})
+                    await self._send_json(writer, 403, {"ok": False, "error": "QR Code session expired."})
                     return
 
                 if len(api_key) < 16:
-                    await self._send_json(writer, 400, {"ok": False, "error": "A API Key parece curta demais."})
+                    await self._send_json(writer, 400, {"ok": False, "error": "API Key appears too short."})
                     return
 
                 try:
@@ -301,7 +301,7 @@ class QrPairingServer:
                     await self._send_json(
                         writer,
                         400,
-                        {"ok": False, "error": f"Falha ao validar no Nexus Mods: {exc}"},
+                        {"ok": False, "error": f"Failed to validate with Nexus Mods: {exc}"},
                     )
                     return
 
@@ -316,7 +316,7 @@ class QrPairingServer:
                 )
                 if self._on_pairing_complete is not None:
                     await self._on_pairing_complete(user_info)
-                # Desliga o servidor temporario logo apos concluir a resposta
+                # Shut down the ephemeral server right after sending the response
                 asyncio.get_running_loop().call_later(0.25, lambda: asyncio.create_task(self.stop()))
                 return
 

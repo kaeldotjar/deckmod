@@ -1,7 +1,7 @@
 """
-Registro declarativo e modular de jogos suportados no SteamOS.
-Novos jogos podem ser adicionados aqui ou carregados de arquivos JSON em
-~/.config/deckmod/games/*.json sem recompilar o plugin.
+Declarative, modular registry of supported SteamOS games.
+Additional games can be defined here or loaded dynamically from JSON files in
+~/.config/deckmod/games/*.json without recompiling the plugin.
 """
 
 from __future__ import annotations
@@ -17,15 +17,15 @@ class GameDefinition:
     nexus_domain: str
     name: str
     steam_folder_name: str
-    # Subpasta onde os mods sao injetados (ex: "Data" no Skyrim, "" na raiz do Cyberpunk)
+    # Subfolder where mods are deployed (e.g. "Data" for Skyrim, "" for Cyberpunk root)
     mod_root_relpath: str = ""
-    # Usa LOOT / plugins.txt para .esp/.esm/.esl?
+    # Uses LOOT / plugins.txt for .esp/.esm/.esl?
     uses_bethesda_load_order: bool = False
-    # Caminho relativo dentro de compatdata/<appid>/pfx/drive_c/users/steamuser/
+    # Relative path inside compatdata/<appid>/pfx/drive_c/users/steamuser/
     plugins_txt_appdata_relpath: str | None = None
-    # Mapeamento automatico de DLLs conhecidas -> modo WINEDLLOVERRIDES (ex: "n,b")
+    # Automatic mapping of known DLLs -> WINEDLLOVERRIDES mode (e.g. "n,b")
     known_dll_overrides: dict[str, str] = field(default_factory=dict)
-    # Executavel alternativo caso um Script Extender esteja presente na raiz do jogo
+    # Alternative launcher executable if a Script Extender is installed in the game root
     script_extender_exe: str | None = None
 
 

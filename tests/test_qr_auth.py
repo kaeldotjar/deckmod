@@ -25,15 +25,15 @@ class QrPairingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(size, (29, 33))
         self.assertTrue(all(len(row) == size for row in matrix))
 
-        # Verifica os cantos externos (7x7) dos 3 Finder Patterns + Dark Module fixo
+        # Verify outer corners (7x7) of the 3 Finder Patterns + mandatory Dark Module
         for top, left in ((0, 0), (0, size - 7), (size - 7, 0)):
             self.assertTrue(matrix[top][left])
             self.assertTrue(matrix[top][left + 6])
             self.assertTrue(matrix[top + 6][left])
-            self.assertTrue(matrix[top + 3][left + 3])  # Centro 3x3 escuro
-            self.assertFalse(matrix[top + 1][left + 1])  # Anel interno claro
+            self.assertTrue(matrix[top + 3][left + 3])  # 3x3 dark center
+            self.assertFalse(matrix[top + 1][left + 1])  # Light inner ring
 
-        self.assertTrue(matrix[size - 8][8])  # Dark Module obrigatorio ISO/IEC 18004
+        self.assertTrue(matrix[size - 8][8])  # Mandatory ISO/IEC 18004 Dark Module
 
         data_uri = generate_qr_svg_data_uri(url)
         self.assertTrue(data_uri.startswith("data:image/svg+xml;utf8,"))
@@ -45,9 +45,9 @@ class QrPairingTests(unittest.IsolatedAsyncioTestCase):
 
         async def fake_validate_and_save(api_key: str) -> dict[str, Any]:
             if api_key != "VALID_NEXUS_PERSONAL_API_KEY_123456":
-                raise ValueError("API Key recusada pelo Nexus")
+                raise ValueError("API Key rejected by Nexus")
             saved_keys.append(api_key)
-            return {"user_id": 777, "name": "DeckPlayerBR", "is_premium": False}
+            return {"user_id": 777, "name": "DeckPlayer", "is_premium": False}
 
         async def on_complete(user_info: dict[str, Any]) -> None:
             completed_events.append(user_info)
@@ -65,14 +65,14 @@ class QrPairingTests(unittest.IsolatedAsyncioTestCase):
         token = parse_qs(parsed.query)["t"][0]
         post_endpoint = f"http://127.0.0.1:{session.port}/a"
 
-        # 1. Token invalido na URL -> HTTP 403
+        # 1. Invalid token in URL -> HTTP 403
         bad_url = f"http://127.0.0.1:{session.port}/a?t=WRONG_TOKEN"
         with self.assertRaises(urllib.error.HTTPError) as ctx403:
             await asyncio.to_thread(urllib.request.urlopen, bad_url)
         self.assertEqual(ctx403.exception.code, 403)
         ctx403.exception.close()
 
-        # 2. Celular abre o QR Code valido -> recebe HTML mobile com o PIN de 4 digitos
+        # 2. Phone opens valid QR Code -> receives mobile HTML containing the 4-digit PIN
         def fetch_html() -> str:
             with urllib.request.urlopen(session.url, timeout=5) as resp:
                 return resp.read().decode("utf-8")
@@ -81,7 +81,7 @@ class QrPairingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(session.pin, html_body)
         self.assertIn("Personal API Key", html_body)
 
-        # 3. Usuario cola chave errada -> HTTP 400, mas sessao continua aberta para tentar de novo!
+        # 3. User pastes wrong key -> HTTP 400, but session remains open to retry!
         def post_key(key_value: str) -> tuple[int, dict[str, Any]]:
             req = urllib.request.Request(
                 post_endpoint,
@@ -97,18 +97,18 @@ class QrPairingTests(unittest.IsolatedAsyncioTestCase):
                 err.close()
                 return err.code, body
 
-        status_bad, body_bad = await asyncio.to_thread(post_key, "CHAVE_ERRADA_00000000")
+        status_bad, body_bad = await asyncio.to_thread(post_key, "WRONG_API_KEY_00000000")
         self.assertEqual(status_bad, 400)
         self.assertFalse(body_bad["ok"])
         self.assertTrue(server.is_running)
 
-        # 4. Usuario cola chave valida -> HTTP 200, emite evento pro Steam Deck e desliga o servidor!
+        # 4. User pastes valid key -> HTTP 200, emits event to Steam Deck, and shuts down server!
         status_ok, body_ok = await asyncio.to_thread(
             post_key, "VALID_NEXUS_PERSONAL_API_KEY_123456"
         )
         self.assertEqual(status_ok, 200)
         self.assertTrue(body_ok["ok"])
-        self.assertEqual(body_ok["user_name"], "DeckPlayerBR")
+        self.assertEqual(body_ok["user_name"], "DeckPlayer")
         self.assertFalse(body_ok["is_premium"])
         self.assertEqual(saved_keys, ["VALID_NEXUS_PERSONAL_API_KEY_123456"])
         self.assertEqual(len(completed_events), 1)

@@ -76,7 +76,7 @@ export const QuickAccessPanel: FC = () => {
 
   return (
     <>
-      <PanelSection title="DeckMod - Acoes Rapidas">
+      <PanelSection title="DeckMod - Quick Actions">
         <PanelSectionRow>
           <ButtonItem
             layout="below"
@@ -85,14 +85,14 @@ export const QuickAccessPanel: FC = () => {
               Navigation.Navigate(FULLSCREEN_ROUTE);
             }}
           >
-            Abrir Gerenciador em Tela Cheia
+            Open Fullscreen Manager
           </ButtonItem>
         </PanelSectionRow>
 
         {games.length > 0 && (
           <PanelSectionRow>
             <DropdownItem
-              label="Jogo Ativo"
+              label="Active Game"
               rgOptions={games.map((g) => ({
                 label: `${g.name} (${g.storage_medium.toUpperCase()})`,
                 data: g.app_id,
@@ -110,8 +110,8 @@ export const QuickAccessPanel: FC = () => {
         {selectedGame && (
           <PanelSectionRow>
             <ToggleField
-              label="Modo Vanilla / Online Seguro"
-              description="Remove hardlinks e limpa DLL overrides para jogar online sem risco"
+              label="Vanilla / Safe Online Mode"
+              description="Removes hardlinks and clears DLL overrides for safe online play"
               checked={selectedGame.vanilla_mode}
               disabled={busy}
               onChange={(val) => void handleVanillaToggle(val)}
@@ -123,25 +123,25 @@ export const QuickAccessPanel: FC = () => {
           <PanelSectionRow>
             <ButtonItem
               layout="below"
-              description={`${pendingClicks} mod(s) aguardando clique em Slow Download`}
+              description={`${pendingClicks} mod(s) awaiting 'Slow Download' click`}
               onClick={() => {
                 Navigation.CloseSideMenus();
                 Navigation.Navigate(FULLSCREEN_ROUTE);
               }}
             >
-              Continuar Fila Gratuita ({pendingClicks})
+              Resume Free Queue ({pendingClicks})
             </ButtonItem>
           </PanelSectionRow>
         )}
       </PanelSection>
 
       {selectedGame && !selectedGame.vanilla_mode && (
-        <PanelSection title={`Mods Instalados (${mods.length})`}>
+        <PanelSection title={`Installed Mods (${mods.length})`}>
           {mods.slice(0, 8).map((mod) => (
             <PanelSectionRow key={mod.id}>
               <ToggleField
                 label={mod.name}
-                description={`Prioridade #${mod.priority + 1}`}
+                description={`Priority #${mod.priority + 1}`}
                 checked={Boolean(mod.enabled)}
                 disabled={busy}
                 onChange={(val) => void handleModToggle(mod, val)}

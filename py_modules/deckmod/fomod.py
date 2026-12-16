@@ -1,11 +1,11 @@
 """
-Parser e executor de instaladores FOMOD (fomod/ModuleConfig.xml).
+FOMOD installer parser and executor (fomod/ModuleConfig.xml).
 
-Suporta dois modos:
-1. Interativo no controle (envia os passos/grupos/opcoes em JSON limpo para a
-   tela cheia do Decky renderizar com Focusable/Button no Steam Deck).
-2. Automatico para Nexus Collections (aplica as escolhas pre-definidas no
-   manifesto da Collection sem abrir popups para o usuario).
+Supports two modes:
+1. Interactive controller wizard (sends clean JSON steps/groups/options to the
+   Decky fullscreen UI rendered with Focusable/Button controls on Steam Deck).
+2. Automated Nexus Collections mode (applies pre-selected choices from a
+   Collection manifest without prompting the user).
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ def _strip_ns(tag: str) -> str:
 
 
 def find_fomod_config_xml(extracted_root: Path) -> Path | None:
-    """Busca fomod/ModuleConfig.xml ignorando maiusculas/minusculas no Linux."""
+    """Finds fomod/ModuleConfig.xml case-insensitively on Linux."""
     for candidate in extracted_root.rglob("*"):
         if candidate.is_file() and candidate.name.lower() == "moduleconfig.xml":
             if candidate.parent.name.lower() == "fomod":
@@ -93,7 +93,7 @@ def parse_fomod(xml_path: Path) -> FomodConfig:
             for step_el in child:
                 if _strip_ns(step_el.tag) != "installStep":
                     continue
-                step = FomodStep(name=step_el.attrib.get("name", "Opcoes"))
+                step = FomodStep(name=step_el.attrib.get("name", "Options"))
                 for fg_container in step_el:
                     if _strip_ns(fg_container.tag) != "optionalFileGroups":
                         continue
@@ -101,7 +101,7 @@ def parse_fomod(xml_path: Path) -> FomodConfig:
                         if _strip_ns(group_el.tag) != "group":
                             continue
                         group = FomodGroup(
-                            name=group_el.attrib.get("name", "Grupo"),
+                            name=group_el.attrib.get("name", "Group"),
                             group_type=group_el.attrib.get("type", "SelectAny"),
                         )
                         for plugins_container in group_el:
@@ -128,7 +128,7 @@ def parse_fomod(xml_path: Path) -> FomodConfig:
                                                 type_name = td_child.attrib.get("name", "Optional")
                                 group.options.append(
                                     FomodPluginOption(
-                                        name=plugin_el.attrib.get("name", "Opcao"),
+                                        name=plugin_el.attrib.get("name", "Option"),
                                         description=desc,
                                         image_path=img,
                                         type_name=type_name,
@@ -152,9 +152,9 @@ def apply_fomod_choices(
     output_staging_dir: Path,
 ) -> int:
     """
-    Copia apenas os arquivos selecionados (pelos passos no controle ou pelas
-    escolhas automaticas da Nexus Collection) para a pasta final de staging do mod.
-    selected_options formato: { step_name: { group_name: [option_name, ...] } }
+    Copies only the selected files (from controller wizard steps or automated
+    Nexus Collection choices) into the mod's final staging directory.
+    selected_options format: { step_name: { group_name: [option_name, ...] } }
     """
     install_plan: list[tuple[str, str, bool]] = list(config.required_files)
 
@@ -175,7 +175,7 @@ def apply_fomod_choices(
     output_staging_dir.mkdir(parents=True, exist_ok=True)
 
     for src_rel, dst_rel, is_folder in install_plan:
-        # Busca case-insensitive dentro do pacote extraido
+        # Case-insensitive lookup inside the extracted package
         src_path = _find_case_insensitive(extracted_root, Path(src_rel))
         if src_path is None or not src_path.exists():
             continue

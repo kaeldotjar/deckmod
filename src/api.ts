@@ -159,8 +159,8 @@ export const apiGetDownloadQueue = callable<
 >("get_download_queue");
 
 /**
- * Aplica WINEDLLOVERRIDES ou limpa as opcoes de inicializacao direto no SteamClient
- * em tempo real (sem precisar reiniciar a Steam no Gaming Mode!).
+ * Applies WINEDLLOVERRIDES or clears launch options directly via SteamClient
+ * in real time (without restarting Steam in Gaming Mode).
  */
 export function applySteamLaunchOptions(appId: number, launchOptions: string): void {
   const steamClient = (window as unknown as {

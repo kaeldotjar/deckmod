@@ -1,10 +1,10 @@
 """
-Integracao SteamOS / Proton:
-1. Descobre todas as bibliotecas Steam (SSD interno em ~/.local/share/Steam e
-   cartoes MicroSD em /run/media/...) lendo libraryfolders.vdf.
-2. Localiza a pasta do jogo e seu prefixo Proton (compatdata/<appid>/pfx).
-3. Monta automaticamente a string WINEDLLOVERRIDES e redirecionamento de Script
-   Extenders para aplicar via SteamClient.Apps.SetAppLaunchOptions no frontend.
+SteamOS / Proton Integration:
+1. Discovers all Steam libraries (internal SSD at ~/.local/share/Steam and
+   MicroSD cards under /run/media/...) by parsing libraryfolders.vdf.
+2. Locates each game's install folder and Proton prefix (compatdata/<appid>/pfx).
+3. Automatically builds the WINEDLLOVERRIDES string and Script Extender wrappers
+   to apply via SteamClient.Apps.SetAppLaunchOptions on the frontend.
 """
 
 from __future__ import annotations
@@ -77,8 +77,8 @@ def build_proton_launch_options(
     game_install_path: Path,
 ) -> str:
     """
-    Gera as Opcoes de Inicializacao do Steam combinando WINEDLLOVERRIDES necessarios
-    com qualquer parametro que o usuario ja usava (ex: mangohud), sem duplicar.
+    Builds Steam Launch Options by combining required WINEDLLOVERRIDES with any
+    existing user parameters (e.g. mangohud) without duplication.
     """
     overrides: list[str] = []
     for dll_name in active_dlls:

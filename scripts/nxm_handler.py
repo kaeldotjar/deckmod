@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Handler CLI invocado pelo xdg-open no SteamOS quando o usuario clica em
-"Slow Download" no navegador interno do Steam (gera um link nxm://...).
+CLI handler invoked by xdg-open on SteamOS when the user clicks
+"Slow Download" in Steam's built-in browser (emitting an nxm://... URI).
 
-Envia a URI para o servidor Unix Domain Socket do backend DeckMod sem precisar
-de root nem reiniciar processos.
+Forwards the URI to DeckMod's Unix Domain Socket server without requiring
+root privileges or restarting processes.
 """
 
 from __future__ import annotations
@@ -23,12 +23,12 @@ def get_socket_path() -> Path:
 
 def send_nxm_uri(uri: str) -> int:
     if not uri.startswith("nxm://"):
-        sys.stderr.write(f"URI invalida (esperado nxm://): {uri}\n")
+        sys.stderr.write(f"Invalid URI (expected nxm://): {uri}\n")
         return 1
 
     sock_path = get_socket_path()
     if not sock_path.exists():
-        # Fallback: grava em fila em disco caso o backend esteja reiniciando
+        # Fallback: append to disk queue in case the backend is restarting
         fallback_dir = Path.home() / ".local" / "share" / "deckmod" / "pending_nxm"
         fallback_dir.mkdir(parents=True, exist_ok=True)
         queue_file = fallback_dir / "uris.jsonl"
@@ -46,6 +46,6 @@ def send_nxm_uri(uri: str) -> int:
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        sys.stderr.write("Uso: nxm_handler.py <nxm://...>\n")
+        sys.stderr.write("Usage: nxm_handler.py <nxm://...>\n")
         sys.exit(1)
     sys.exit(send_nxm_uri(sys.argv[1]))

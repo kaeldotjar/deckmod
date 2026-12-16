@@ -12,15 +12,15 @@ export default definePlugin(() => {
 
   const onNxmCaptured = (payload: { domain: string; mod_id: number; file_id: number }) => {
     toaster.toast({
-      title: "DeckMod: Download Iniciado!",
-      body: `Link nxm:// capturado (${payload.domain} #${payload.mod_id}). Extraindo em segundo plano...`,
+      title: "DeckMod: Download Started!",
+      body: `Captured nxm:// link (${payload.domain} #${payload.mod_id}). Extracting in background...`,
     });
   };
 
   const onAuthCompleted = (user: { name: string; is_premium: boolean }) => {
     toaster.toast({
-      title: "DeckMod: Conta Nexus Conectada!",
-      body: `Autenticado via celular como ${user.name} (${user.is_premium ? "Premium" : "Conta Gratuita"}).`,
+      title: "DeckMod: Nexus Account Connected!",
+      body: `Authenticated via phone as ${user.name} (${user.is_premium ? "Premium" : "Free Account"}).`,
     });
   };
 

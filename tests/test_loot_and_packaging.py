@@ -22,14 +22,14 @@ from package_decky_zip import build_decky_plugin_zip
 
 def _make_tes4_plugin(path: Path, flags: int = 0, masters: list[str] | None = None) -> None:
     subrecords = bytearray()
-    # Sub-registro HEDR padrao (12 bytes)
+    # Standard HEDR subrecord (12 bytes)
     subrecords.extend(b"HEDR" + struct.pack("<H", 12) + b"\x00" * 12)
     for m in masters or []:
         raw_m = m.encode("utf-8") + b"\x00"
         subrecords.extend(b"MAST" + struct.pack("<H", len(raw_m)) + raw_m)
         subrecords.extend(b"DATA" + struct.pack("<H", 8) + b"\x00" * 8)
 
-    # Cabecalho TES4 de 24 bytes (Skyrim SE / Fallout 4)
+    # 24-byte TES4 record header (Skyrim SE / Fallout 4)
     header = (
         b"TES4"
         + struct.pack("<II", len(subrecords), flags)
@@ -45,7 +45,7 @@ class LootFomodAndPackagingTests(unittest.IsolatedAsyncioTestCase):
             compat_pfx = Path(tmp) / "compatdata" / "489830" / "pfx"
             data_dir.mkdir(parents=True)
 
-            # Cria plugins fora de ordem alfabetica, onde ZQuest.esp e master de APatch.esp!
+            # Create plugins out of alphabetical order, where ZQuest.esp is a master of APatch.esp!
             _make_tes4_plugin(data_dir / "Update.esm", flags=0x01, masters=["Skyrim.esm"])
             _make_tes4_plugin(data_dir / "Skyrim.esm", flags=0x01)
             _make_tes4_plugin(data_dir / "APatch.esp", flags=0x00, masters=["Skyrim.esm", "ZQuest.esp"])
@@ -66,18 +66,18 @@ class LootFomodAndPackagingTests(unittest.IsolatedAsyncioTestCase):
 
             ordered = res["sorted_plugins"]
             assert isinstance(ordered, list)
-            # Base masters primeiro na ordem oficial
+            # Base masters first in official load order
             self.assertEqual(ordered[0], "Skyrim.esm")
             self.assertEqual(ordered[1], "Update.esm")
-            # ESL antes dos ESPs comuns
+            # ESL before regular ESPs
             self.assertLess(ordered.index("DeckUI.esl"), ordered.index("ZQuest.esp"))
-            # ZQuest.esp obrigatoriamente antes de APatch.esp (apesar de 'A' vir antes de 'Z'!)
+            # ZQuest.esp must come before APatch.esp (even though 'A' precedes 'Z' alphabetically!)
             self.assertLess(ordered.index("ZQuest.esp"), ordered.index("APatch.esp"))
 
-            # Detectou master ausente em BrokenAddon.esp
+            # Detected missing master in BrokenAddon.esp
             self.assertEqual(res["missing_masters"], {"BrokenAddon.esp": ["MissingFramework.esm"]})
 
-            # Verificou gravacao real no prefixo Proton
+            # Verified plugins.txt written inside Proton prefix
             plugins_txt = (
                 compat_pfx
                 / "drive_c/users/steamuser/AppData/Local/Skyrim Special Edition/plugins.txt"
@@ -98,7 +98,7 @@ class LootFomodAndPackagingTests(unittest.IsolatedAsyncioTestCase):
             (raw_extract / "Images").mkdir(parents=True)
             (raw_extract / "opts").mkdir(parents=True)
 
-            # Mini PNG 1x1 fake + arquivo de mod
+            # Fake 1x1 PNG + mod asset
             (raw_extract / "Images" / "preview.png").write_bytes(b"\x89PNG\r\n\x1a\nFAKE")
             (raw_extract / "opts" / "ui.swf").write_text("SKYUI_DECK", encoding="utf-8")
             (raw_extract / "fomod" / "ModuleConfig.xml").write_text(
@@ -108,10 +108,10 @@ class LootFomodAndPackagingTests(unittest.IsolatedAsyncioTestCase):
                   <installSteps>
                     <installStep name="Layout">
                       <optionalFileGroups>
-                        <group name="Fonte" type="SelectExactlyOne">
+                        <group name="Font" type="SelectExactlyOne">
                           <plugins>
-                            <plugin name="Fonte Grande 800p">
-                              <description>Leitura confortavel no Steam Deck</description>
+                            <plugin name="Large 800p Font">
+                              <description>Comfortable reading on Steam Deck</description>
                               <image path="images\\PREVIEW.PNG" />
                               <files><file source="opts\\ui.swf" destination="Interface\\ui.swf" /></files>
                             </plugin>
@@ -145,18 +145,18 @@ class LootFomodAndPackagingTests(unittest.IsolatedAsyncioTestCase):
                 }
             }
 
-            # Bloqueia tentativa de path traversal
+            # Block path traversal attempts
             self.assertIsNone(await plugin.get_fomod_image_data_uri("99_1", "../../etc/passwd"))
-            # Resolve imagem ignorando case e barras invertidas do Windows
+            # Resolve image case-insensitively and normalize Windows backslashes
             img_uri = await plugin.get_fomod_image_data_uri("99_1", "images\\PREVIEW.PNG")
             self.assertIsNotNone(img_uri)
             assert img_uri is not None
             self.assertTrue(img_uri.startswith("data:image/png;base64,"))
 
-            # Conclui instalacao interativa -> cria hardlink em Data/Interface/ui.swf e limpa pasta temp
+            # Finish interactive install -> creates hardlink at Data/Interface/ui.swf and cleans up temp dir
             done = await plugin.complete_fomod_install(
                 "99_1",
-                {"Layout": {"Fonte": ["Fonte Grande 800p"]}},
+                {"Layout": {"Font": ["Large 800p Font"]}},
             )
             self.assertEqual(done["copied_files"], 1)
             self.assertFalse(raw_extract.exists())

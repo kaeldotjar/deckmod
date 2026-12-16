@@ -1,15 +1,15 @@
 """
-Gerador puro Python de QR Code (ISO/IEC 18004, Byte Mode, ECC Level L, Versoes 1..5)
-que exporta diretamente para SVG inline.
+Pure-Python QR Code generator (ISO/IEC 18004, Byte Mode, ECC Level L, Versions 1..5)
+exporting directly to inline SVG.
 
-Por que local e sem dependencias externas?
-1. Nao vaza a URL/token de pareamento da rede local para APIs terceiras de QR Code.
-2. Zero pacotes pip extras para instalar no sistema imutavel do SteamOS.
+Why local and zero-dependency?
+1. Never leaks the LAN pairing URL/token to third-party QR Code APIs.
+2. Requires zero extra pip packages on immutable SteamOS.
 """
 
 from __future__ import annotations
 
-# Capacidades para ECC Level L (todas com 1 unico bloco Reed-Solomon):
+# Capacities for ECC Level L (all using a single Reed-Solomon block):
 # version -> (size, data_codewords, ec_codewords, alignment_centers)
 _VERSION_SPECS: dict[int, tuple[int, int, int, list[int]]] = {
     1: (21, 19, 7, []),
@@ -19,7 +19,7 @@ _VERSION_SPECS: dict[int, tuple[int, int, int, list[int]]] = {
     5: (37, 108, 26, [6, 30]),
 }
 
-# Tabelas GF(256) com polinomio primitivo 0x11D
+# GF(256) lookup tables with primitive polynomial 0x11D
 _GF_EXP = [0] * 512
 _GF_LOG = [0] * 256
 
@@ -71,10 +71,10 @@ def _rs_remainder(data: list[int], ec_len: int) -> list[int]:
 
 def _pick_version(payload_len: int) -> int:
     for ver, (_, data_cw, _, _) in _VERSION_SPECS.items():
-        # 4 bits mode + 8 bits length = 1.5 bytes -> cabe payload_len <= data_cw - 2
+        # 4 bits mode + 8 bits length = 1.5 bytes -> fits payload_len <= data_cw - 2
         if payload_len <= data_cw - 2:
             return ver
-    raise ValueError(f"URL muito longa para QR Versao 1..5 ({payload_len} bytes).")
+    raise ValueError(f"URL too long for QR Version 1..5 ({payload_len} bytes).")
 
 
 def _encode_data_codewords(payload: bytes, data_cw: int) -> list[int]:
@@ -191,7 +191,7 @@ def build_qr_matrix(text: str) -> list[list[bool]]:
                     dark = max(abs(dr), abs(dc)) in (0, 2)
                     set_func(ar + dr, ac + dc, dark)
 
-    # Dark module + reserva das areas de Format Info
+    # Dark module + Format Info area reservation
     set_func(size - 8, 8, True)
     for i in range(9):
         if i != 6:
@@ -204,7 +204,7 @@ def build_qr_matrix(text: str) -> list[list[bool]]:
     for i in range(7):
         set_func(size - 1 - i, 8, False)
 
-    # Zig-zag dos bits de dados
+    # Zig-zag data bit placement
     bit_idx = 0
     upward = True
     col = size - 1
@@ -222,7 +222,7 @@ def build_qr_matrix(text: str) -> list[list[bool]]:
         upward = not upward
         col -= 2
 
-    # Avalia mascara com menor penalidade simples de linhas/blocos
+    # Evaluate mask with lowest run/block penalty score
     best_mask = 0
     best_grid = modules
     best_score = 10**9
@@ -265,7 +265,7 @@ def _write_format_bits(grid: list[list[bool]], size: int, mask_id: int) -> None:
 
 def _penalty_score(grid: list[list[bool]], size: int) -> int:
     penalty = 0
-    # Regra 1: 5+ modulos consecutivos da mesma cor em linha/coluna
+    # Rule 1: 5+ consecutive same-color modules in a row/column
     for r in range(size):
         run_len = 1
         for c in range(1, size):
@@ -288,7 +288,7 @@ def _penalty_score(grid: list[list[bool]], size: int) -> int:
                     penalty += 1
             else:
                 run_len = 1
-    # Regra 2: blocos 2x2 da mesma cor
+    # Rule 2: 2x2 same-color blocks
     for r in range(size - 1):
         for c in range(size - 1):
             val = grid[r][c]
@@ -299,8 +299,8 @@ def _penalty_score(grid: list[list[bool]], size: int) -> int:
 
 def generate_qr_svg_data_uri(text: str, quiet_zone: int = 4) -> str:
     """
-    Gera um data URI SVG ('data:image/svg+xml;utf8,...') pronto para <img src=... />
-    no React do Decky Loader, com contraste alto para leitura na tela do Deck ou TV.
+    Generates an SVG data URI ('data:image/svg+xml;utf8,...') ready for <img src=... />
+    in Decky Loader's React UI, with high contrast for Deck or TV screens.
     """
     from urllib.parse import quote
 

@@ -29,7 +29,7 @@ export const FomodWizardModal: FC<Props> = ({ session, onFinished }) => {
   const [previewUri, setPreviewUri] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
 
-  // Inicializa opcoes padrao (Required, Recommended ou primeira de SelectExactlyOne)
+  // Initialize default options (Required, Recommended, or first in SelectExactlyOne)
   useEffect(() => {
     const initial: Record<string, Record<string, string[]>> = {};
     for (const step of steps) {
@@ -61,7 +61,7 @@ export const FomodWizardModal: FC<Props> = ({ session, onFinished }) => {
   const currentStep = steps[stepIdx];
 
   const handlePreview = async (opt: FomodOption) => {
-    setFocusedDesc(opt.description || "Sem descricao adicional para esta opcao.");
+    setFocusedDesc(opt.description || "No additional description for this option.");
     if (opt.image_path) {
       const uri = await apiGetFomodImageDataUri(session.session_id, opt.image_path);
       setPreviewUri(uri);
@@ -134,7 +134,7 @@ export const FomodWizardModal: FC<Props> = ({ session, onFinished }) => {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div>
           <div style={{ fontSize: "12px", color: "#66c0f4", fontWeight: 700 }}>
-            INSTALADOR FOMOD NO CONTROLE &bull; PASSO {stepIdx + 1} DE {steps.length}
+            CONTROLLER FOMOD INSTALLER &bull; STEP {stepIdx + 1} OF {steps.length}
           </div>
           <h2 style={{ margin: "4px 0 10px 0", fontSize: "20px" }}>
             {session.config.module_name} — {currentStep.name}
@@ -154,9 +154,9 @@ export const FomodWizardModal: FC<Props> = ({ session, onFinished }) => {
                     opt.type_name === "Required" || group.group_type === "SelectAll";
                   const badge =
                     opt.type_name === "Recommended"
-                      ? " [Recomendado]"
+                      ? " [Recommended]"
                       : opt.type_name === "Required"
-                      ? " [Obrigatorio]"
+                      ? " [Required]"
                       : "";
                   return (
                     <PanelSectionRow key={opt.name}>
@@ -190,7 +190,7 @@ export const FomodWizardModal: FC<Props> = ({ session, onFinished }) => {
             {previewUri && (
               <img
                 src={previewUri}
-                alt="Previa FOMOD"
+                alt="FOMOD Preview"
                 style={{
                   width: "100%",
                   maxHeight: "160px",
@@ -220,7 +220,7 @@ export const FomodWizardModal: FC<Props> = ({ session, onFinished }) => {
           disabled={submitting}
           onClick={() => void handleCancel()}
         >
-          Cancelar Mod
+          Cancel Mod
         </DialogButton>
 
         <div style={{ display: "flex", gap: "10px" }}>
@@ -230,7 +230,7 @@ export const FomodWizardModal: FC<Props> = ({ session, onFinished }) => {
               disabled={submitting}
               onClick={() => setStepIdx((i) => i - 1)}
             >
-              Voltar Passo
+              Previous Step
             </DialogButton>
           )}
           {stepIdx < steps.length - 1 ? (
@@ -239,7 +239,7 @@ export const FomodWizardModal: FC<Props> = ({ session, onFinished }) => {
               disabled={submitting}
               onClick={() => setStepIdx((i) => i + 1)}
             >
-              Proximo Passo
+              Next Step
             </DialogButton>
           ) : (
             <DialogButton
@@ -247,7 +247,7 @@ export const FomodWizardModal: FC<Props> = ({ session, onFinished }) => {
               disabled={submitting}
               onClick={() => void handleConfirmInstall()}
             >
-              Concluir Instalacao
+              Finish Installation
             </DialogButton>
           )}
         </div>

@@ -5,7 +5,7 @@
   "api_version": 1,
   "publish": {
     "tags": ["mods", "nexus", "vortex", "proton", "collections"],
-    "description": "Gerenciador de mods nativo para SteamOS Gaming Mode inspirado no Vortex, com suporte a contas gratuitas, Collections, FOMODs no controle e automacao do Proton.",
+    "description": "Native Vortex-inspired mod manager for SteamOS Gaming Mode with Free Nexus account support, Collections, controller FOMODs, and Proton automation.",
     "image": ""
   }
 }

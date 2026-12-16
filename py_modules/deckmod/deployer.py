@@ -1,15 +1,14 @@
 """
-Motor de Deploy por Hardlinks Inteligentes para SteamOS (SSD interno + MicroSD).
+Smart Hardlink Deployment Engine for SteamOS (internal SSD + MicroSD).
 
-Diferenciais para Linux / Proton:
-1. Garante que a pasta de staging de cada jogo fique na MESMA particao (st_dev)
-   que o jogo (ex: no proprio MicroSD se o jogo estiver em /run/media/...), permitindo
-   hardlinks instantaneos sem duplicar bytes e sem exigir root.
-2. Normaliza maiusculas/minusculas (case-folding) comparando o caminho do mod com
-   as pastas/arquivos ja existentes no jogo (evitando criar 'data/textures' ao lado
-   de 'Data/Textures' em particao ext4/btrfs case-sensitive).
-3. Faz backup automatico de qualquer arquivo vanilla sobrescrito e reverte tudo em
-   milissegundos ao ativar o "Modo Vanilla / Online Seguro".
+Linux / Proton highlights:
+1. Guarantees each game's staging folder lives on the SAME partition (st_dev)
+   as the game (e.g. directly on the MicroSD if installed under /run/media/...),
+   enabling instant zero-copy hardlinks without requiring root.
+2. Performs case-folding against existing game directories/files so mods never create
+   duplicate lowercase 'data/textures' folders alongside 'Data/Textures' on ext4/btrfs.
+3. Automatically backs up any overwritten vanilla file and reverts everything in
+   milliseconds when switching to "Vanilla / Safe Online Mode".
 """
 
 from __future__ import annotations
@@ -24,11 +23,11 @@ from .db import DeckModDB
 
 def resolve_same_partition_staging(game_install_path: Path, app_id: int) -> Path:
     """
-    Calcula uma pasta de staging garantidamente na mesma particao (st_dev) do jogo.
-    Exemplo: se o jogo esta em .../steamapps/common/Skyrim Special Edition,
-    cria .../steamapps/deckmod_staging/<app_id> no mesmo SSD ou MicroSD.
+    Computes a staging folder guaranteed to reside on the same partition (st_dev) as the game.
+    Example: if the game is in .../steamapps/common/Skyrim Special Edition,
+    creates .../steamapps/deckmod_staging/<app_id> on the same SSD or MicroSD.
     """
-    # Sobe ate 'steamapps' se existir, senao usa a pasta pai do jogo
+    # Walk up to 'steamapps' if present; otherwise fall back to the game's parent folder
     current = game_install_path.resolve()
     for parent in current.parents:
         if parent.name.lower() == "steamapps":
@@ -43,9 +42,9 @@ def resolve_same_partition_staging(game_install_path: Path, app_id: int) -> Path
 
 def resolve_case_insensitive_target(base_dir: Path, relative_path: Path) -> Path:
     """
-    Percorre cada segmento de relative_path; se ja existir um diretorio ou arquivo
-    em base_dir com o mesmo nome ignorando case (ex: 'Data' vs 'data'), reutiliza
-    o nome exato ja existente no disco Linux.
+    Walks each segment of relative_path; if a directory or file already exists in
+    base_dir with the same case-insensitive name (e.g. 'Data' vs 'data'), reuses
+    the exact on-disk casing.
     """
     current = base_dir
     resolved_parts: list[str] = []
@@ -74,8 +73,8 @@ class HardlinkDeployer:
 
     def purge_deployment(self, app_id: int, target_root: Path) -> int:
         """
-        Remove todos os hardlinks de mods injetados e restaura eventuais backups
-        originais do jogo (usado tambem pelo botao 'Modo Vanilla / Online Seguro').
+        Removes all injected mod hardlinks and restores any backed-up original
+        game files (also used by 'Vanilla / Safe Online Mode').
         """
         deployed = self.db.get_deployed_files(app_id)
         removed_count = 0
@@ -94,11 +93,11 @@ class HardlinkDeployer:
                     target_file.parent.mkdir(parents=True, exist_ok=True)
                     shutil.move(str(backup_file), str(target_file))
 
-            # Limpa pastas vazias deixadas pelos mods ate target_root
+            # Clean up empty directories created by mods up to target_root
             parent = target_file.parent
             while parent != target_root and target_root in parent.parents:
                 try:
-                    parent.rmdir()  # So remove se estiver vazia
+                    parent.rmdir()  # Only removes if empty
                 except OSError:
                     break
                 parent = parent.parent
@@ -114,8 +113,8 @@ class HardlinkDeployer:
         detected_dll_names: Iterable[str] = (),
     ) -> dict[str, object]:
         """
-        Injeta os mods habilitados na ordem de prioridade (quem tem maior priority
-        vence conflitos de arquivo, igual a lista visual configurada no controle).
+        Deploys enabled mods in priority order (higher priority index wins file
+        conflicts, matching the visual controller priority list).
         """
         self.purge_deployment(app_id, target_root)
 
@@ -124,7 +123,7 @@ class HardlinkDeployer:
             return {"deployed_files": 0, "vanilla_mode": True, "active_dlls": []}
 
         mods = [m for m in self.db.list_mods(app_id) if int(m["enabled"]) == 1]
-        # Lista de prioridade: mods mais abaixo na lista (maior priority) sobrescrevem os anteriores
+        # Priority list: mods lower in the list (higher priority value) overwrite earlier ones
         winner_map: dict[str, tuple[int, Path, Path]] = {}
 
         for mod in mods:
@@ -139,7 +138,7 @@ class HardlinkDeployer:
                 rel = src_file.relative_to(mod_dir)
                 resolved_target = resolve_case_insensitive_target(target_root, rel)
                 rel_resolved = resolved_target.relative_to(target_root)
-                # Chave lower-case garante que 'Textures/a.dds' e 'textures/A.dds' conflitem corretamente
+                # Lowercase key ensures 'Textures/a.dds' and 'textures/A.dds' conflict properly
                 norm_key = rel_resolved.as_posix().lower()
                 winner_map[norm_key] = (mod_id, src_file, rel_resolved)
 
@@ -154,7 +153,7 @@ class HardlinkDeployer:
             backup_record: str | None = None
 
             if dest_file.exists():
-                # Arquivo original do jogo existe! Movemos para backup seguro antes do hardlink
+                # Original game file exists! Move it to safe backup before creating hardlink
                 backup_target = backup_dir / rel_resolved
                 backup_target.parent.mkdir(parents=True, exist_ok=True)
                 if not backup_target.exists():
@@ -166,7 +165,7 @@ class HardlinkDeployer:
             try:
                 os.link(src_file, dest_file)
             except OSError:
-                # Fallback seguro caso o usuario tenha movido pastas entre discos manualmente
+                # Safe copy fallback in case folders were manually moved across drives
                 shutil.copy2(src_file, dest_file)
 
             deployed_records.append((mod_id, rel_resolved.as_posix(), backup_record))

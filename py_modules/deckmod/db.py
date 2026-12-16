@@ -1,11 +1,11 @@
 """
-Camada de persistencia SQLite do DeckMod.
-Rastreia:
-- Jogos detectados e particao de instalacao (SSD interno vs MicroSD)
-- Perfis (incluindo perfil "Vanilla / Online Seguro" e opcoes originais do Steam)
-- Mods instalados, hashes do arquivo original (para Modo Economia Steam Deck) e prioridade
-- Transacoes de hardlinks injetados (para rollback atomico sem sujar o jogo)
-- Fila pausavel de downloads gratuitos (mods avulsos e Nexus Collections)
+SQLite persistence layer for DeckMod.
+Tracks:
+- Detected games and installation partition (internal SSD vs MicroSD)
+- Profiles (including "Vanilla / Safe Online Mode" and original Steam launch options)
+- Installed mods, original archive SHA-256 hashes (for Steam Deck Economy Mode), and priority
+- Injected hardlink transactions (for atomic rollback without leaving leftover files)
+- Pausable free-account download queue (single mods and Nexus Collections)
 """
 
 from __future__ import annotations
@@ -110,7 +110,7 @@ class DeckModDB:
     def _init_db(self) -> None:
         with self._connect() as conn:
             conn.executescript(SCHEMA_SQL)
-            # Padrao: Modo Economia Steam Deck ativado (apaga .zip/.7z apos extrair e validar)
+            # Default: Steam Deck Economy Mode enabled (deletes .zip/.7z after extraction & verification)
             conn.execute(
                 "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
                 ("economy_delete_archives", "true"),

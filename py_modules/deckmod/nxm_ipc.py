@@ -1,8 +1,8 @@
 """
-Servidor IPC local e registro automatico do protocolo nxm:// no SteamOS.
+Local IPC server and automatic nxm:// protocol registration on SteamOS.
 
-Funciona 100% em espaco de usuario (/home/deck/.local/share/applications),
-sem exigir root e sobrevivendo as atualizacoes A/B imutaveis do SteamOS.
+Runs 100% in user space (/home/deck/.local/share/applications),
+requiring zero root access and surviving immutable SteamOS A/B updates.
 """
 
 from __future__ import annotations
@@ -30,17 +30,17 @@ class ParsedNxmUri:
 
 def parse_nxm_uri(uri: str) -> ParsedNxmUri:
     """
-    Faz o parse de links no formato:
+    Parses nxm:// links in the format:
     nxm://skyrimspecialedition/mods/12604/files/35407?key=XYZ&expires=1700000000&user_id=1234
     """
     parsed = urlparse(uri.strip())
     if parsed.scheme.lower() != "nxm":
-        raise ValueError(f"Esquema invalido em URI NXM: {uri}")
+        raise ValueError(f"Invalid scheme in NXM URI: {uri}")
 
     nexus_domain = parsed.netloc.lower()
     parts = [p for p in parsed.path.split("/") if p]
     if len(parts) < 4 or parts[0] != "mods" or parts[2] != "files":
-        raise ValueError(f"Caminho NXM inesperado: {uri}")
+        raise ValueError(f"Unexpected NXM URI path: {uri}")
 
     mod_id = int(parts[1])
     file_id = int(parts[3])
@@ -63,8 +63,8 @@ def parse_nxm_uri(uri: str) -> ParsedNxmUri:
 
 def register_steamos_nxm_handler(handler_script: Path) -> bool:
     """
-    Registra ~/.local/share/applications/deckmod-nxm.desktop como handler padrao
-    para x-scheme-handler/nxm no Linux / SteamOS.
+    Registers ~/.local/share/applications/deckmod-nxm.desktop as the default
+    handler for x-scheme-handler/nxm on Linux / SteamOS.
     """
     if os.name != "posix":
         return False
@@ -97,7 +97,7 @@ def register_steamos_nxm_handler(handler_script: Path) -> bool:
 
 
 class NxmSocketServer:
-    """Escuta links nxm:// capturados pelo navegador interno do Steam."""
+    """Listens for nxm:// links captured from Steam's built-in browser."""
 
     def __init__(self, on_nxm_received: Callable[[ParsedNxmUri], Awaitable[None]]) -> None:
         self._on_nxm_received = on_nxm_received

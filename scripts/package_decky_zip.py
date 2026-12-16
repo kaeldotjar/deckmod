@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-Empacotador oficial do plugin DeckMod para instalacao direta no Decky Loader
-(Steam Deck -> Developer -> Install Plugin from ZIP).
+Official packager for the DeckMod plugin for direct installation in Decky Loader
+(Steam Deck -> Developer -> Install Plugin from ZIP / URL).
 
-Diferenciais importantes:
-1. Forca atributos Unix (create_system=3, permissao 0755 para `bin/*` e `scripts/*.py`)
-   mesmo quando o ZIP e gerado no Windows! Sem isso, o SteamOS extrai binarios sem `+x`.
-2. Com `--download-7zz`, baixa e extrai automaticamente o binario estatico oficial
-   Linux x86_64 do 7-Zip (`bin/7zz`) para que o plugin extraia .7z/.rar/.zip no
-   SteamOS sem depender de `pacman` nem perder pacotes em updates do sistema.
+Key features:
+1. Enforces Unix attributes (create_system=3, mode 0755 for `bin/*` and `scripts/*.py`)
+   even when the ZIP is built on Windows, ensuring SteamOS extracts executables with `+x`.
+2. With `--download-7zz`, automatically downloads and extracts the official static
+   Linux x86_64 7-Zip binary (`bin/7zz`) so the plugin extracts .7z/.rar/.zip on
+   SteamOS without relying on `pacman` or losing packages across OS updates.
 """
 
 from __future__ import annotations
@@ -43,17 +43,17 @@ def download_static_linux_7zz(bin_dir: Path) -> Path:
     if target_7zz.exists() and target_7zz.stat().st_size > 500_000:
         return target_7zz
 
-    print(f"Baixando 7zz estatico Linux x86_64 de {SEVENZIP_LINUX_X64_URL}...")
+    print(f"Downloading static Linux x86_64 7zz from {SEVENZIP_LINUX_X64_URL}...")
     with tempfile.TemporaryDirectory() as tmp:
         tar_path = Path(tmp) / "7z-linux-x64.tar.xz"
         urllib.request.urlretrieve(SEVENZIP_LINUX_X64_URL, str(tar_path))
         with tarfile.open(tar_path, mode="r:xz") as tf:
             member = next((m for m in tf.getmembers() if m.name.endswith("7zz")), None)
             if member is None:
-                raise RuntimeError("Binario '7zz' nao encontrado no arquivo tar.xz oficial.")
+                raise RuntimeError("Binary '7zz' not found in official tar.xz archive.")
             extracted = tf.extractfile(member)
             if extracted is None:
-                raise RuntimeError("Falha ao ler stream de '7zz'.")
+                raise RuntimeError("Failed to read '7zz' stream from archive.")
             target_7zz.write_bytes(extracted.read())
 
     return target_7zz
@@ -80,8 +80,8 @@ def build_decky_plugin_zip(
     if not dist_index.exists():
         if not allow_placeholder_dist:
             raise FileNotFoundError(
-                "dist/index.js nao encontrado! Rode 'pnpm install && pnpm run build' antes de empacotar "
-                "(ou passe --allow-placeholder-dist para testes do empacotador)."
+                "dist/index.js not found! Run 'pnpm install && pnpm run build' before packaging "
+                "(or pass --allow-placeholder-dist for packager tests)."
             )
         dist_index.parent.mkdir(parents=True, exist_ok=True)
         dist_index.write_text("// Placeholder bundle for packaging test\n", encoding="utf-8")
@@ -120,16 +120,16 @@ def build_decky_plugin_zip(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Empacota o plugin DeckMod em .zip para Decky Loader")
+    parser = argparse.ArgumentParser(description="Package the DeckMod plugin into a Decky Loader .zip")
     parser.add_argument(
         "--download-7zz",
         action="store_true",
-        help="Baixa o binario estatico Linux x86_64 do 7zz para bin/7zz antes de empacotar",
+        help="Download static Linux x86_64 7zz binary into bin/7zz before packaging",
     )
     parser.add_argument(
         "--allow-placeholder-dist",
         action="store_true",
-        help="Permite gerar o ZIP de teste mesmo antes de compilar o frontend Rollup",
+        help="Allow building a test ZIP before compiling the Rollup frontend",
     )
     args = parser.parse_args()
 
@@ -141,7 +141,7 @@ def main() -> None:
         project_root,
         allow_placeholder_dist=args.allow_placeholder_dist,
     )
-    print(f"Pacote Decky Loader gerado com sucesso: {zip_file}")
+    print(f"Decky Loader package built successfully: {zip_file}")
 
 
 if __name__ == "__main__":

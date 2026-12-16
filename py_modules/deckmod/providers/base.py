@@ -1,7 +1,7 @@
 """
-Interface base ModProvider.
-Permite suportar Nexus Mods (com fila assistida para conta gratuita + API oficial)
-e plugar fontes 100% gratuitas de 1-clique no futuro (Thunderstore, GameBanana, Mod.io).
+Base ModProvider interface.
+Supports Nexus Mods (guided free-account queue + official API) and allows
+plugging in 1-click free providers in the future (Thunderstore, GameBanana, Mod.io).
 """
 
 from __future__ import annotations
@@ -31,10 +31,10 @@ class ModProvider(ABC):
 
     @abstractmethod
     async def validate_credentials(self) -> dict[str, Any]:
-        """Retorna dados do usuario logado (ex: is_premium, name)."""
+        """Returns authenticated user details (e.g. is_premium, name)."""
 
     @abstractmethod
     def build_free_download_page_url(
         self, domain: str, mod_id: int, file_id: int
     ) -> str:
-        """Retorna a URL oficial para clique manual em 'Slow Download' (gera nxm://)."""
+        """Returns the official web URL for a manual 'Slow Download' click (emits nxm://)."""

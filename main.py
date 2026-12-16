@@ -1,7 +1,7 @@
 """
-Entrypoint principal do backend Python do Decky Loader (DeckMod).
-Expoe metodos RPC assincronos chamados pelo frontend React (@decky/api) e emite
-eventos em tempo real sempre que um link nxm:// e capturado pelo SteamOS.
+Main Python backend entrypoint for Decky Loader (DeckMod).
+Exposes async RPC methods called by the React frontend (@decky/api) and emits
+real-time events whenever an nxm:// link is captured on SteamOS.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ if str(PY_MODULES_DIR) not in sys.path:
 try:
     import decky  # type: ignore[import-not-found]
 except ImportError:
-    # Fallback para testes locais fora do Steam Deck
+    # Fallback for local tests outside Steam Deck
     class _DeckyStub:
         DECKY_PLUGIN_SETTINGS_DIR = str(Path.home() / ".config" / "deckmod")
         DECKY_PLUGIN_RUNTIME_DIR = str(Path.home() / ".local" / "share" / "deckmod")
@@ -84,7 +84,7 @@ class Plugin:
 
         self.nxm_server = NxmSocketServer(self._on_nxm_link_captured)
         await self.nxm_server.start()
-        decky.logger.info("DeckMod iniciado com sucesso e escutando links nxm://")
+        decky.logger.info("DeckMod started successfully and listening for nxm:// links")
 
     async def _unload(self) -> None:
         if hasattr(self, "qr_pairing"):
@@ -92,7 +92,7 @@ class Plugin:
         if hasattr(self, "nxm_server"):
             await self.nxm_server.stop()
 
-    # -------------------- Configuracao & Conta Nexus --------------------
+    # -------------------- Settings & Nexus Account --------------------
 
     async def start_qr_pairing(self) -> dict[str, Any]:
         session = await self.qr_pairing.start_session()
@@ -121,7 +121,7 @@ class Plugin:
             "economy_delete_archives": self.db.get_setting("economy_delete_archives", "true") == "true",
         }
 
-    # -------------------- Deteccao de Jogos (SSD + MicroSD) --------------------
+    # -------------------- Game Detection (SSD + MicroSD) --------------------
 
     async def scan_games(self) -> list[dict[str, Any]]:
         registry = load_game_registry(Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "games")
@@ -142,14 +142,14 @@ class Plugin:
             g["staging_path"] = str(staging_path)
         return found
 
-    # -------------------- Fila Gratuita & Nexus Collections --------------------
+    # -------------------- Free Queue & Nexus Collections --------------------
 
     async def enqueue_collection(
         self, app_id: int, domain_name: str, collection_slug: str, revision: int | None = None
     ) -> dict[str, Any]:
         api_key = self.db.get_setting("nexus_api_key")
         if not api_key:
-            raise RuntimeError("Configure sua chave/login do Nexus Mods antes de baixar Collections.")
+            raise RuntimeError("Configure your Nexus Mods API key before downloading Collections.")
 
         provider = NexusModsProvider(api_key)
         items = await asyncio.to_thread(
@@ -190,8 +190,8 @@ class Plugin:
 
     async def _on_nxm_link_captured(self, nxm: ParsedNxmUri) -> None:
         """
-        Disparado automaticamente quando o usuario clica em 'Slow Download' no
-        navegador interno do Steam!
+        Triggered automatically when the user clicks 'Slow Download' in
+        Steam's built-in browser.
         """
         await decky.emit("nxm_captured", {"domain": nxm.nexus_domain, "mod_id": nxm.mod_id, "file_id": nxm.file_id})
         asyncio.create_task(self._download_and_install_nxm(nxm))
@@ -215,7 +215,7 @@ class Plugin:
             )
             game_row = self.db.get_game(app_id)
             if not game_row:
-                raise RuntimeError(f"Jogo para dominio '{nxm.nexus_domain}' nao configurado.")
+                raise RuntimeError(f"Game for domain '{nxm.nexus_domain}' is not configured.")
 
             staging_base = Path(game_row["staging_path"])
             dl_dir = staging_base / "_downloads"
@@ -236,7 +236,7 @@ class Plugin:
                 bundled_7zz,
             )
 
-            # Verifica se o pacote possui instalador FOMOD
+            # Check whether the archive contains a FOMOD installer
             mod_name = str(matched["mod_name"]) if matched else f"Nexus Mod #{nxm.mod_id}"
             fomod_xml = find_fomod_config_xml(raw_extract_dir)
             if fomod_xml:
@@ -248,7 +248,7 @@ class Plugin:
                     shutil.rmtree(raw_extract_dir, ignore_errors=True)
                     raw_extract_dir = final_dir
                 else:
-                    # Pausa registro final e abre Wizard FOMOD interativo no controle!
+                    # Hold final registration and open the interactive controller FOMOD Wizard!
                     session_id = f"{nxm.mod_id}_{nxm.file_id}"
                     session_payload = {
                         "session_id": session_id,
@@ -283,12 +283,12 @@ class Plugin:
             await self.deploy_game_mods(app_id)
             await decky.emit("queue_updated", {"queue_id": queue_id, "status": "installed"})
         except Exception as exc:  # noqa: BLE001
-            decky.logger.error(f"Erro ao processar NXM: {exc}")
+            decky.logger.error(f"Failed to process NXM link: {exc}")
             if queue_id:
                 self.db.update_queue_status(queue_id, "failed", str(exc))
             await decky.emit("queue_updated", {"queue_id": queue_id, "status": "failed", "error": str(exc)})
 
-    # -------------------- Mods, Deploy, Prioridade e Modo Vanilla --------------------
+    # -------------------- Mods, Deployment, Priority & Vanilla Mode --------------------
 
     async def get_mods(self, app_id: int) -> list[dict[str, Any]]:
         return self.db.list_mods(app_id)
@@ -305,13 +305,13 @@ class Plugin:
         self, app_id: int, vanilla_enabled: bool, current_launch_options: str = ""
     ) -> dict[str, Any]:
         """
-        Alterna instantaneamente entre o perfil Modded e o 'Modo Vanilla / Online Seguro':
-        remove todos os hardlinks da pasta do jogo, restaura arquivos originais e
-        devolve as Opcoes de Inicializacao limpas para o frontend aplicar no SteamClient.
+        Instantly toggles between the Modded profile and 'Vanilla / Safe Online Mode':
+        removes all hardlinks from the game directory, restores original files, and
+        returns clean Launch Options for the frontend to apply via SteamClient.
         """
         game_row = self.db.get_game(app_id)
         if not game_row:
-            raise RuntimeError("Jogo nao encontrado no banco.")
+            raise RuntimeError("Game not found in database.")
 
         registry = load_game_registry()
         game_def = registry[app_id]
@@ -340,7 +340,7 @@ class Plugin:
     ) -> dict[str, Any]:
         game_row = self.db.get_game(app_id)
         if not game_row:
-            raise RuntimeError("Jogo nao encontrado.")
+            raise RuntimeError("Game not found.")
 
         registry = load_game_registry()
         game_def = registry[app_id]
@@ -368,7 +368,7 @@ class Plugin:
         result["recommended_launch_options"] = launch_opts
         return result
 
-    # -------------------- Wizard FOMOD Interativo & LOOT --------------------
+    # -------------------- Interactive FOMOD Wizard & LOOT --------------------
 
     async def get_pending_fomods(self) -> list[dict[str, Any]]:
         return list(self.pending_fomods.values())
@@ -379,7 +379,7 @@ class Plugin:
             return None
 
         root = Path(sess["extracted_path"]).resolve()
-        # Busca case-insensitive segura sem escapar da pasta extraida
+        # Safe case-insensitive lookup without escaping the extracted directory
         current = root
         for part in Path(image_rel_path.replace("\\", "/")).parts:
             if part in ("..", ".") or not current.is_dir():
@@ -404,12 +404,12 @@ class Plugin:
     ) -> dict[str, Any]:
         sess = self.pending_fomods.pop(session_id, None)
         if not sess:
-            raise RuntimeError("Sessao FOMOD nao encontrada ou ja finalizada.")
+            raise RuntimeError("FOMOD session not found or already completed.")
 
         raw_dir = Path(sess["extracted_path"])
         fomod_xml = find_fomod_config_xml(raw_dir)
         if not fomod_xml:
-            raise RuntimeError("ModuleConfig.xml nao encontrado na pasta temporaria.")
+            raise RuntimeError("ModuleConfig.xml not found in temporary folder.")
 
         cfg = parse_fomod(fomod_xml)
         final_dir = Path(sess["staging_base"]) / f"fomod_{sess['mod_id']}_{sess['file_id']}"
@@ -443,14 +443,14 @@ class Plugin:
         if sess:
             shutil.rmtree(Path(sess["extracted_path"]), ignore_errors=True)
             if sess.get("queue_id"):
-                self.db.update_queue_status(int(sess["queue_id"]), "failed", "FOMOD cancelado pelo usuario")
+                self.db.update_queue_status(int(sess["queue_id"]), "failed", "FOMOD cancelled by user")
             await decky.emit("queue_updated", {"queue_id": sess.get("queue_id"), "status": "failed"})
         return {"cancelled": True}
 
     async def sort_load_order(self, app_id: int) -> dict[str, Any]:
         game_row = self.db.get_game(app_id)
         if not game_row:
-            raise RuntimeError("Jogo nao configurado.")
+            raise RuntimeError("Game is not configured.")
 
         registry = load_game_registry()
         game_def = registry[app_id]

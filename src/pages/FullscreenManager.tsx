@@ -39,7 +39,7 @@ export const FullscreenManager: FC = () => {
   const [mods, setMods] = useState<InstalledMod[]>([]);
   const [collectionSlug, setCollectionSlug] = useState<string>("");
   const [apiKeyInput, setApiKeyInput] = useState<string>("");
-  const [userLabel, setUserLabel] = useState<string>("Nao conectado");
+  const [userLabel, setUserLabel] = useState<string>("Not connected");
   const [qrSession, setQrSession] = useState<QrPairingSession | null>(null);
   const [showManualKey, setShowManualKey] = useState<boolean>(false);
   const [pendingFomods, setPendingFomods] = useState<PendingFomodSession[]>([]);
@@ -54,7 +54,7 @@ export const FullscreenManager: FC = () => {
     setPendingFomods(fomods);
     if (status.has_api_key) {
       setUserLabel(
-        `${status.user_name} (${status.is_premium ? "Premium" : "Conta Gratuita"})`
+        `${status.user_name} (${status.is_premium ? "Premium" : "Free Account"})`
       );
     }
     setGames(detected);
@@ -134,13 +134,13 @@ export const FullscreenManager: FC = () => {
         tabs={[
           {
             id: "queue",
-            title: `Fila Gratuita & Collections (${queue.length})`,
+            title: `Free Queue & Collections (${queue.length})`,
             content: (
-              <PanelSection title="Download Assistido Sem Conta Premium">
+              <PanelSection title="Guided Download Without Premium Account">
                 {selectedGame && (
                   <PanelSectionRow>
                     <TextField
-                      label={`Slug da Collection (${selectedGame.nexus_domain})`}
+                      label={`Collection Slug (${selectedGame.nexus_domain})`}
                       value={collectionSlug}
                       onChange={(e) => setCollectionSlug(e.target.value)}
                     />
@@ -160,7 +160,7 @@ export const FullscreenManager: FC = () => {
                         ).then(() => reloadAll());
                       }}
                     >
-                      Carregar Collection na Fila Pausavel
+                      Load Collection into Pausable Queue
                     </ButtonItem>
                   </PanelSectionRow>
                 )}
@@ -169,17 +169,17 @@ export const FullscreenManager: FC = () => {
                   <PanelSectionRow>
                     <ButtonItem
                       layout="below"
-                      description={`Proximo da fila: ${nextPendingItem.mod_name}. Clique em 'Slow Download' no navegador do Steam; o DeckMod captura o nxm:// sozinho!`}
+                      description={`Next in queue: ${nextPendingItem.mod_name}. Click 'Slow Download' in Steam's browser; DeckMod captures the nxm:// link automatically!`}
                       onClick={() => {
                         Navigation.NavigateToExternalWeb(nextPendingItem.web_download_url);
                       }}
                     >
-                      Abrir Pagina Oficial (Slow Download)
+                      Open Official Page (Slow Download)
                     </ButtonItem>
                   </PanelSectionRow>
                 ) : (
                   <PanelSectionRow>
-                    <div>Nenhum mod aguardando clique manual no momento.</div>
+                    <div>No mods currently awaiting manual click.</div>
                   </PanelSectionRow>
                 )}
               </PanelSection>
@@ -187,34 +187,34 @@ export const FullscreenManager: FC = () => {
           },
           {
             id: "mods",
-            title: `Mods & Prioridade (${mods.length})`,
+            title: `Mods & Priority (${mods.length})`,
             content: (
-              <PanelSection title="Ordem de Prioridade no Controle (Quem esta mais embaixo vence)">
+              <PanelSection title="Controller Priority Order (Lower in list wins file conflicts)">
                 {selectedGame && (
                   <PanelSectionRow>
                     <ButtonItem
                       layout="below"
                       description={
                         lootSummary ||
-                        "Ordena automaticamente plugins .esm / .esl / .esp via LOOT/TES4 e grava plugins.txt no prefixo Proton"
+                        "Automatically sorts .esm / .esl / .esp plugins via LOOT/TES4 and writes plugins.txt to Proton prefix"
                       }
                       onClick={() => {
                         void apiSortLoadOrder(selectedGame.app_id).then((res) => {
                           if (!res.supported) {
-                            setLootSummary("Este jogo nao utiliza Load Order Bethesda (.esp/.esm).");
+                            setLootSummary("This game does not use Bethesda Load Order (.esp/.esm).");
                             return;
                           }
                           const missingCount = Object.keys(res.missing_masters).length;
                           setLootSummary(
-                            `${res.sorted_plugins.length} plugins ordenados (${res.engine})` +
+                            `${res.sorted_plugins.length} plugins sorted (${res.engine})` +
                               (missingCount > 0
-                                ? ` • Atencao: ${missingCount} plugin(s) com Master ausente!`
-                                : " • Todos os Masters presentes!")
+                                ? ` • Warning: ${missingCount} plugin(s) missing a required Master!`
+                                : " • All required Masters present!")
                           );
                         });
                       }}
                     >
-                      Ordenar Plugins (.esp/.esm) com LOOT
+                      Sort Plugins (.esp/.esm) with LOOT
                     </ButtonItem>
                   </PanelSectionRow>
                 )}
@@ -238,14 +238,14 @@ export const FullscreenManager: FC = () => {
                         disabled={idx === 0}
                         onClick={() => void movePriority(idx, -1)}
                       >
-                        Subir
+                        Up
                       </DialogButton>
                       <DialogButton
                         style={{ width: "64px", minWidth: "64px" }}
                         disabled={idx === mods.length - 1}
                         onClick={() => void movePriority(idx, 1)}
                       >
-                        Descer
+                        Down
                       </DialogButton>
                     </Focusable>
                   </PanelSectionRow>
@@ -255,19 +255,19 @@ export const FullscreenManager: FC = () => {
           },
           {
             id: "account",
-            title: "Conta Nexus & Jogos",
+            title: "Nexus Account & Games",
             content: (
-              <PanelSection title={`Status Nexus Mods: ${userLabel}`}>
+              <PanelSection title={`Nexus Mods Status: ${userLabel}`}>
                 {!qrSession ? (
                   <PanelSectionRow>
                     <ButtonItem
                       layout="below"
-                      description="Escaneie com a camera do celular no mesmo Wi-Fi para colar sua API Key sem usar o teclado virtual"
+                      description="Scan with your phone camera on the same Wi-Fi to paste your API Key without using the virtual keyboard"
                       onClick={() => {
                         void apiStartQrPairing().then((sess) => setQrSession(sess));
                       }}
                     >
-                      Conectar pelo Celular via QR Code (Recomendado)
+                      Connect via Phone QR Code (Recommended)
                     </ButtonItem>
                   </PanelSectionRow>
                 ) : (
@@ -285,7 +285,7 @@ export const FullscreenManager: FC = () => {
                     >
                       <img
                         src={qrSession.qr_svg_data_uri}
-                        alt="QR Code de Pareamento Wi-Fi"
+                        alt="Wi-Fi Pairing QR Code"
                         style={{
                           width: "176px",
                           height: "176px",
@@ -296,7 +296,7 @@ export const FullscreenManager: FC = () => {
                       />
                       <div style={{ flex: 1 }}>
                         <div style={{ fontSize: "13px", color: "#8f98a0" }}>
-                          PIN DE CONFIRMACAO NO CELULAR
+                          PHONE CONFIRMATION PIN
                         </div>
                         <div
                           style={{
@@ -310,9 +310,9 @@ export const FullscreenManager: FC = () => {
                           {qrSession.pin}
                         </div>
                         <div style={{ fontSize: "13px", lineHeight: 1.45, marginBottom: "10px" }}>
-                          1. Conecte o celular no mesmo Wi-Fi ({qrSession.lan_ip})<br />
-                          2. Aponte a camera para o QR Code ao lado<br />
-                          3. Toque em abrir Nexus, copie sua Personal API Key e envie!
+                          1. Connect your phone to the same Wi-Fi ({qrSession.lan_ip})<br />
+                          2. Point your camera at the QR Code<br />
+                          3. Tap Open Nexus, copy your Personal API Key, and submit!
                         </div>
                         <DialogButton
                           style={{ width: "200px" }}
@@ -320,7 +320,7 @@ export const FullscreenManager: FC = () => {
                             void apiStopQrPairing().then(() => setQrSession(null));
                           }}
                         >
-                          Cancelar QR Code
+                          Cancel QR Code
                         </DialogButton>
                       </div>
                     </div>
@@ -333,8 +333,8 @@ export const FullscreenManager: FC = () => {
                     onClick={() => setShowManualKey((prev) => !prev)}
                   >
                     {showManualKey
-                      ? "Ocultar Digitacao Manual no Steam Deck"
-                      : "Alternativa: Digitar API Key Manualmente no Deck"}
+                      ? "Hide Manual Entry on Steam Deck"
+                      : "Alternative: Enter API Key Manually on Deck"}
                   </ButtonItem>
                 </PanelSectionRow>
 
@@ -343,19 +343,19 @@ export const FullscreenManager: FC = () => {
                     <PanelSectionRow>
                       <ButtonItem
                         layout="below"
-                        description="Abre a pagina oficial de chaves da sua conta gratuita no browser do Steam"
+                        description="Opens the official API Keys page of your free account in Steam's browser"
                         onClick={() =>
                           Navigation.NavigateToExternalWeb(
                             "https://www.nexusmods.com/users/myaccount?tab=api+access"
                           )
                         }
                       >
-                        Abrir Pagina de API Key no Nexus
+                        Open Nexus API Key Page
                       </ButtonItem>
                     </PanelSectionRow>
                     <PanelSectionRow>
                       <TextField
-                        label="Personal API Key do Nexus Mods"
+                        label="Nexus Mods Personal API Key"
                         bIsPassword
                         value={apiKeyInput}
                         onChange={(e) => setApiKeyInput(e.target.value)}
@@ -369,7 +369,7 @@ export const FullscreenManager: FC = () => {
                           void apiSaveNexusApiKey(apiKeyInput.trim()).then(() => reloadAll());
                         }}
                       >
-                        Validar e Salvar Conta Gratuita
+                        Validate & Save Free Account
                       </ButtonItem>
                     </PanelSectionRow>
                   </>
@@ -377,9 +377,9 @@ export const FullscreenManager: FC = () => {
 
                 <PanelSectionRow>
                   <div>
-                    Jogos detectados no SteamOS:{" "}
+                    Detected games on SteamOS:{" "}
                     {games.map((g) => `${g.name} [${g.storage_medium}]`).join(", ") ||
-                      "Nenhum dos jogos iniciais encontrado"}
+                      "No supported games detected yet"}
                   </div>
                 </PanelSectionRow>
               </PanelSection>
