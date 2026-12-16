@@ -153,6 +153,80 @@ class DeckModCoreTests(unittest.TestCase):
         self.assertIn("• Controller support & 800p", cleaned)
         self.assertNotIn("https://example.com/a.png", cleaned)
 
+    def test_kcd_cryengine_packaging_variants_and_mod_order_txt(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "steamapps"
+            kcd2_dir = base / "common" / "KingdomComeDeliverance2"
+            mods_root = kcd2_dir / "mods"
+            kcd2_dir.mkdir(parents=True)
+
+            staging = resolve_same_partition_staging(kcd2_dir, 1771300)
+            db = DeckModDB(base / "deckmod.sqlite3")
+            db.upsert_game(
+                1771300,
+                "kingdomcomedeliverance2",
+                "Kingdom Come: Deliverance II",
+                str(kcd2_dir),
+                None,
+                str(staging),
+            )
+
+            # Variant 1: Standard <mod_folder>/mod.manifest + Data/*.pak
+            m1 = staging / "m1"
+            (m1 / "unlimited_saving_ii" / "Data").mkdir(parents=True)
+            (m1 / "unlimited_saving_ii" / "mod.manifest").write_text(
+                "<mod><info><name>Unlimited Saving II</name><modid>unlimited_saving_ii</modid></info></mod>",
+                encoding="utf-8",
+            )
+            (m1 / "unlimited_saving_ii" / "Data" / "save.pak").write_text("PAK1", encoding="utf-8")
+
+            # Variant 2: Wrapped inside capital 'Mods/<mod_folder>/...' (would break Linux without stripping!)
+            m2 = staging / "m2"
+            (m2 / "Mods" / "rich_merchants" / "Data").mkdir(parents=True)
+            (m2 / "Mods" / "rich_merchants" / "mod.manifest").write_text("<mod/>", encoding="utf-8")
+            (m2 / "Mods" / "rich_merchants" / "Data" / "merchants.pak").write_text("PAK2", encoding="utf-8")
+
+            # Variant 3: Flat archive with mod.manifest + Data/ directly at archive root
+            m3 = staging / "m3"
+            (m3 / "Data").mkdir(parents=True)
+            (m3 / "mod.manifest").write_text("<mod><modid>bow_reticle</modid></mod>", encoding="utf-8")
+            (m3 / "Data" / "reticle.pak").write_text("PAK3", encoding="utf-8")
+
+            db.add_mod(1771300, "Unlimited Saving II", "1.0", str(m1), priority=0)
+            db.add_mod(1771300, "Rich Merchants", "1.0", str(m2), priority=1)
+            db.add_mod(1771300, "Bow Reticle", "1.0", str(m3), priority=2)
+
+            deployer = HardlinkDeployer(db)
+            kcd2_def = BUILTIN_GAMES[1771300]
+            res = deployer.deploy_profile(
+                1771300,
+                mods_root,
+                staging,
+                kcd2_def.known_dll_overrides.keys(),
+                cryengine_mod_order=kcd2_def.uses_cryengine_mod_order,
+            )
+
+            self.assertEqual(res["deployed_files"], 6)
+            self.assertTrue((mods_root / "unlimited_saving_ii" / "Data" / "save.pak").exists())
+            self.assertTrue((mods_root / "rich_merchants" / "Data" / "merchants.pak").exists())
+            self.assertFalse((mods_root / "Mods").exists())
+            self.assertTrue((mods_root / "bow_reticle" / "Data" / "reticle.pak").exists())
+
+            # Verify strict Linux LF mod_order.txt matches priority order
+            mod_order_raw = (mods_root / "mod_order.txt").read_bytes()
+            self.assertNotIn(b"\r\n", mod_order_raw)
+            self.assertEqual(
+                mod_order_raw.decode("utf-8"),
+                "unlimited_saving_ii\nrich_merchants\nbow_reticle\n",
+            )
+
+            # Vanilla mode purges mod_order.txt and all mod folders cleanly
+            deployer.purge_deployment(1771300, mods_root)
+            self.assertFalse((mods_root / "mod_order.txt").exists())
+            self.assertFalse((mods_root / "unlimited_saving_ii").exists())
+            self.assertFalse((mods_root / "rich_merchants").exists())
+            self.assertFalse((mods_root / "bow_reticle").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

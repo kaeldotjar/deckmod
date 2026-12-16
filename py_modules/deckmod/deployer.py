@@ -14,11 +14,69 @@ Linux / Proton highlights:
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import Iterable
 
 from .db import DeckModDB
+
+
+_MODID_RE = re.compile(r"<modid>\s*([^<\s]+)\s*</modid>", re.IGNORECASE)
+
+
+def _slugify_cryengine_mod_name(raw_name: str, fallback_id: int) -> str:
+    slug = re.sub(r"[^a-z0-9_]+", "_", raw_name.lower()).strip("_")
+    return slug or f"deckmod_{fallback_id}"
+
+
+def normalize_cryengine_mod_relpath(
+    mod_dir: Path,
+    rel_path: Path,
+    mod_name: str,
+    mod_id: int,
+) -> Path:
+    """
+    Normalizes all 3 real-world Nexus Mods packaging styles for Kingdom Come: Deliverance 1 & 2
+    so files always land at `mods/<mod_folder>/...` on case-sensitive Linux/SteamOS:
+      1. Leading `Mods/<mod_folder>/...` or `mods/<mod_folder>/...` -> strips `Mods/` prefix.
+      2. Flat root (`mod.manifest` or `Data/*.pak` at archive root) -> wraps in `<mod_slug>/...`.
+      3. Standard `<mod_folder>/mod.manifest` -> keeps `<mod_folder>/...` as-is.
+    """
+    parts = list(rel_path.parts)
+    if len(parts) >= 2 and parts[0].lower() == "mods":
+        parts = parts[1:]
+
+    # Check whether the effective root inside mod_dir is flat (has mod.manifest or Data/ directly)
+    effective_root = mod_dir
+    if mod_dir.is_dir():
+        top_items = list(mod_dir.iterdir())
+        if len(top_items) == 1 and top_items[0].is_dir() and top_items[0].name.lower() == "mods":
+            effective_root = top_items[0]
+
+    root_entries_lower = {p.name.lower(): p for p in effective_root.iterdir()} if effective_root.is_dir() else {}
+    is_flat_mod = (
+        "mod.manifest" in root_entries_lower
+        or "data" in root_entries_lower
+        or "localization" in root_entries_lower
+        or any(name.endswith(".pak") for name in root_entries_lower)
+    )
+
+    if is_flat_mod:
+        folder_slug = ""
+        manifest_file = root_entries_lower.get("mod.manifest")
+        if manifest_file and manifest_file.is_file():
+            try:
+                m = _MODID_RE.search(manifest_file.read_text(encoding="utf-8", errors="ignore"))
+                if m:
+                    folder_slug = _slugify_cryengine_mod_name(m.group(1), mod_id)
+            except OSError:
+                pass
+        if not folder_slug:
+            folder_slug = _slugify_cryengine_mod_name(mod_name, mod_id)
+        parts = [folder_slug, *parts]
+
+    return Path(*parts)
 
 
 def resolve_same_partition_staging(game_install_path: Path, app_id: int) -> Path:
@@ -79,6 +137,14 @@ class HardlinkDeployer:
         deployed = self.db.get_deployed_files(app_id)
         removed_count = 0
 
+        # Remove CryEngine generated mod_order.txt first if present
+        mod_order_file = target_root / "mod_order.txt"
+        if mod_order_file.is_file():
+            try:
+                mod_order_file.unlink()
+            except OSError:
+                pass
+
         for entry in deployed:
             target_file = target_root / Path(entry["relative_target_path"])
             backup_path_str = entry.get("backed_up_original_path")
@@ -111,6 +177,7 @@ class HardlinkDeployer:
         target_root: Path,
         staging_base: Path,
         detected_dll_names: Iterable[str] = (),
+        cryengine_mod_order: bool = False,
     ) -> dict[str, object]:
         """
         Deploys enabled mods in priority order (higher priority index wins file
@@ -125,22 +192,35 @@ class HardlinkDeployer:
         mods = [m for m in self.db.list_mods(app_id) if int(m["enabled"]) == 1]
         # Priority list: mods lower in the list (higher priority value) overwrite earlier ones
         winner_map: dict[str, tuple[int, Path, Path]] = {}
+        cryengine_ordered_folders: list[str] = []
 
         for mod in mods:
             mod_id = int(mod["id"])
+            mod_name = str(mod.get("name") or f"mod_{mod_id}")
             mod_dir = Path(mod["staging_folder"])
             if not mod_dir.exists():
                 continue
 
+            mod_top_folders: list[str] = []
             for src_file in mod_dir.rglob("*"):
                 if not src_file.is_file():
                     continue
                 rel = src_file.relative_to(mod_dir)
+                if cryengine_mod_order:
+                    if rel.name.lower() == "mod_order.txt":
+                        continue
+                    rel = normalize_cryengine_mod_relpath(mod_dir, rel, mod_name, mod_id)
+                    if rel.parts and rel.parts[0] not in mod_top_folders:
+                        mod_top_folders.append(rel.parts[0])
                 resolved_target = resolve_case_insensitive_target(target_root, rel)
                 rel_resolved = resolved_target.relative_to(target_root)
                 # Lowercase key ensures 'Textures/a.dds' and 'textures/A.dds' conflict properly
                 norm_key = rel_resolved.as_posix().lower()
                 winner_map[norm_key] = (mod_id, src_file, rel_resolved)
+
+            for folder_name in mod_top_folders:
+                if folder_name not in cryengine_ordered_folders:
+                    cryengine_ordered_folders.append(folder_name)
 
         backup_dir = staging_base / "_vanilla_backups"
         deployed_records: list[tuple[int, str, str | None]] = []
@@ -173,6 +253,12 @@ class HardlinkDeployer:
             stem_lower = dest_file.stem.lower()
             if dest_file.suffix.lower() == ".dll" and stem_lower in known_dlls_lower:
                 found_dlls.add(known_dlls_lower[stem_lower])
+
+        if cryengine_mod_order and cryengine_ordered_folders:
+            target_root.mkdir(parents=True, exist_ok=True)
+            mod_order_txt = target_root / "mod_order.txt"
+            # Linux LF (\n) strictly required by CryEngine on SteamOS!
+            mod_order_txt.write_bytes(("\n".join(cryengine_ordered_folders) + "\n").encode("utf-8"))
 
         self.db.replace_deployed_files(app_id, deployed_records)
         return {

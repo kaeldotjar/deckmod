@@ -66,7 +66,7 @@ query CollectionRevisionMods($domainName: String!, $slug: String!, $revision: In
 class NexusModsProvider(ModProvider):
     provider_id = "nexus"
 
-    def __init__(self, api_key: str, app_name: str = "DeckMod", app_version: str = "0.2.3") -> None:
+    def __init__(self, api_key: str, app_name: str = "DeckMod", app_version: str = "0.2.4") -> None:
         self.api_key = api_key
         self.app_name = app_name
         self.app_version = app_version

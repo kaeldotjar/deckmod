@@ -482,6 +482,7 @@ class Plugin:
             target_root,
             staging_base,
             game_def.known_dll_overrides.keys(),
+            game_def.uses_cryengine_mod_order,
         )
         launch_opts = build_proton_launch_options(
             base_launch_options,

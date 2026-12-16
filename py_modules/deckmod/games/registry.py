@@ -21,6 +21,8 @@ class GameDefinition:
     mod_root_relpath: str = ""
     # Uses LOOT / plugins.txt for .esp/.esm/.esl?
     uses_bethesda_load_order: bool = False
+    # Uses CryEngine mods/<mod_folder>/mod.manifest + mods/mod_order.txt (KCD 1 & KCD 2)?
+    uses_cryengine_mod_order: bool = False
     # Relative path inside compatdata/<appid>/pfx/drive_c/users/steamuser/
     plugins_txt_appdata_relpath: str | None = None
     # Automatic mapping of known DLLs -> WINEDLLOVERRIDES mode (e.g. "n,b")
@@ -257,7 +259,16 @@ BUILTIN_GAMES: dict[int, GameDefinition] = {
         nexus_domain="kingdomcomedeliverance",
         name="Kingdom Come: Deliverance",
         steam_folder_name="KingdomComeDeliverance",
-        mod_root_relpath="Mods",
+        mod_root_relpath="mods",  # Strictly lowercase on Linux/SteamOS!
+        uses_cryengine_mod_order=True,
+    ),
+    1771300: GameDefinition(
+        app_id=1771300,
+        nexus_domain="kingdomcomedeliverance2",
+        name="Kingdom Come: Deliverance II",
+        steam_folder_name="KingdomComeDeliverance2",
+        mod_root_relpath="mods",  # Strictly lowercase on Linux/SteamOS!
+        uses_cryengine_mod_order=True,
     ),
     294100: GameDefinition(
         app_id=294100,
