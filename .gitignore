@@ -1,0 +1,22 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+out/
+bin/7zz
+
+# Python bytecode & test caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local runtime / databases
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.sock
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

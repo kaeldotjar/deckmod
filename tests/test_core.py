@@ -1,0 +1,134 @@
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT_DIR / "py_modules"))
+
+from deckmod.db import DeckModDB
+from deckmod.deployer import HardlinkDeployer, resolve_same_partition_staging
+from deckmod.fomod import apply_fomod_choices, find_fomod_config_xml, parse_fomod
+from deckmod.games.registry import BUILTIN_GAMES
+from deckmod.nxm_ipc import parse_nxm_uri
+from deckmod.proton import build_proton_launch_options
+
+
+class DeckModCoreTests(unittest.TestCase):
+    def test_parse_free_account_nxm_uri(self) -> None:
+        uri = "nxm://skyrimspecialedition/mods/12604/files/35407?key=tok123&expires=1890000000&user_id=42"
+        parsed = parse_nxm_uri(uri)
+        self.assertEqual(parsed.nexus_domain, "skyrimspecialedition")
+        self.assertEqual(parsed.mod_id, 12604)
+        self.assertEqual(parsed.file_id, 35407)
+        self.assertEqual(parsed.key, "tok123")
+        self.assertEqual(parsed.expires, 1890000000)
+        self.assertEqual(parsed.user_id, 42)
+
+    def test_hardlink_deploy_case_folding_priority_and_vanilla_rollback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "steamapps"
+            game_dir = base / "common" / "Cyberpunk 2077"
+            (game_dir / "Archive" / "PC").mkdir(parents=True)
+            vanilla_file = game_dir / "Archive" / "PC" / "base.archive"
+            vanilla_file.write_text("VANILLA_CONTENT", encoding="utf-8")
+
+            staging = resolve_same_partition_staging(game_dir, 1091500)
+            db = DeckModDB(base / "deckmod.sqlite3")
+            db.upsert_game(1091500, "cyberpunk2077", "Cyberpunk 2077", str(game_dir), None, str(staging))
+
+            # Mod 1 (prioridade menor) usa minusculas 'archive/pc' e sobrescreve base.archive
+            mod1_dir = staging / "mod_1"
+            (mod1_dir / "archive" / "pc").mkdir(parents=True)
+            (mod1_dir / "archive" / "pc" / "base.archive").write_text("MOD_1", encoding="utf-8")
+            (mod1_dir / "archive" / "pc" / "extra.archive").write_text("EXTRA_1", encoding="utf-8")
+
+            # Mod 2 (prioridade maior) vence o conflito em extra.archive e injeta winmm.dll
+            mod2_dir = staging / "mod_2"
+            (mod2_dir / "archive" / "pc").mkdir(parents=True)
+            (mod2_dir / "archive" / "pc" / "extra.archive").write_text("EXTRA_2_WINNER", encoding="utf-8")
+            (mod2_dir / "bin" / "x64").mkdir(parents=True)
+            (mod2_dir / "bin" / "x64" / "winmm.dll").write_text("DLL_BIN", encoding="utf-8")
+
+            db.add_mod(1091500, "Texture Pack", "1.0", str(mod1_dir), priority=0)
+            db.add_mod(1091500, "RED4ext + Tweak", "2.0", str(mod2_dir), priority=1)
+
+            deployer = HardlinkDeployer(db)
+            cp_def = BUILTIN_GAMES[1091500]
+            res = deployer.deploy_profile(1091500, game_dir, staging, cp_def.known_dll_overrides.keys())
+
+            self.assertEqual(res["deployed_files"], 3)
+            self.assertEqual(res["active_dlls"], ["winmm"])
+            self.assertEqual(vanilla_file.read_text(encoding="utf-8"), "MOD_1")
+            # Deve ter reutilizado a pasta 'Archive/PC' existente em vez de criar 'archive/pc'
+            self.assertEqual(
+                (game_dir / "Archive" / "PC" / "extra.archive").read_text(encoding="utf-8"),
+                "EXTRA_2_WINNER",
+            )
+
+            launch_opts = build_proton_launch_options("mangohud %command%", cp_def, ["winmm"], game_dir)
+            self.assertEqual(launch_opts, 'WINEDLLOVERRIDES="winmm=n,b" mangohud %command%')
+
+            # Ativa Modo Vanilla / Online Seguro -> restaura arquivo original e remove mods
+            deployer.purge_deployment(1091500, game_dir)
+            self.assertEqual(vanilla_file.read_text(encoding="utf-8"), "VANILLA_CONTENT")
+            self.assertFalse((game_dir / "Archive" / "PC" / "extra.archive").exists())
+            self.assertFalse((game_dir / "bin").exists())
+
+    def test_fomod_parser_and_collection_auto_choices(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = Path(tmp) / "extracted"
+            (pkg / "FOMOD").mkdir(parents=True)
+            (pkg / "core").mkdir()
+            (pkg / "opt_2k").mkdir()
+            (pkg / "core" / "main.esp").write_text("ESP", encoding="utf-8")
+            (pkg / "opt_2k" / "tex.dds").write_text("2K_DECK", encoding="utf-8")
+
+            xml_content = """<?xml version="1.0" encoding="UTF-8"?>
+            <config>
+              <moduleName>Deck Optimized Mod</moduleName>
+              <requiredInstallFiles>
+                <file source="core\\main.esp" destination="main.esp" />
+              </requiredInstallFiles>
+              <installSteps>
+                <installStep name="Qualidade">
+                  <optionalFileGroups>
+                    <group name="Texturas" type="SelectExactlyOne">
+                      <plugins>
+                        <plugin name="2K Steam Deck">
+                          <description>Ideal para 800p</description>
+                          <files>
+                            <folder source="opt_2k" destination="textures" />
+                          </files>
+                          <typeDescriptor><type name="Recommended"/></typeDescriptor>
+                        </plugin>
+                      </plugins>
+                    </group>
+                  </optionalFileGroups>
+                </installStep>
+              </installSteps>
+            </config>
+            """
+            (pkg / "FOMOD" / "ModuleConfig.xml").write_text(xml_content, encoding="utf-8")
+
+            found_xml = find_fomod_config_xml(pkg)
+            self.assertIsNotNone(found_xml)
+            cfg = parse_fomod(found_xml)  # type: ignore[arg-type]
+            self.assertEqual(cfg.module_name, "Deck Optimized Mod")
+
+            out_dir = Path(tmp) / "final_staging"
+            copied = apply_fomod_choices(
+                pkg,
+                cfg,
+                {"Qualidade": {"Texturas": ["2K Steam Deck"]}},
+                out_dir,
+            )
+            self.assertEqual(copied, 2)
+            self.assertTrue((out_dir / "main.esp").exists())
+            self.assertTrue((out_dir / "textures" / "tex.dds").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

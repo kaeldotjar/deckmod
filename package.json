@@ -1,0 +1,29 @@
+{
+  "name": "deckmod",
+  "version": "0.1.0",
+  "description": "Gerenciador de mods para SteamOS Gaming Mode (Decky Loader) com suporte completo a contas gratuitas do Nexus Mods",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "rollup -c",
+    "watch": "rollup -c -w"
+  },
+  "dependencies": {
+    "@decky/api": "^1.0.2",
+    "@decky/ui": "^4.3.2"
+  },
+  "devDependencies": {
+    "@decky/rollup": "^1.0.0",
+    "@rollup/plugin-commonjs": "^25.0.7",
+    "@rollup/plugin-json": "^6.1.0",
+    "@rollup/plugin-node-resolve": "^15.2.3",
+    "@rollup/plugin-replace": "^5.0.5",
+    "@rollup/plugin-typescript": "^11.1.6",
+    "@types/react": "18.2.0",
+    "react": "18.2.0",
+    "react-icons": "^5.0.1",
+    "rollup": "^4.12.0",
+    "rollup-plugin-import-assets": "^1.1.1",
+    "typescript": "^5.3.3"
+  }
+}
