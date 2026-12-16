@@ -11,7 +11,7 @@ import {
   TextField,
 } from "@decky/ui";
 import { addEventListener, removeEventListener, toaster } from "@decky/api";
-import { FC, useEffect, useState } from "react";
+import { FC, useEffect, useRef, useState } from "react";
 import {
   DetectedGame,
   InstalledMod,
@@ -54,7 +54,11 @@ function formatFileSizeKb(kb: number): string {
   return `${kb} KB`;
 }
 
+const MODS_PAGE_SIZE = 15;
+const COLLECTIONS_PAGE_SIZE = 8;
+
 export const FullscreenManager: FC = () => {
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [activeTab, setActiveTab] = useState<string>("browse");
   const [games, setGames] = useState<DetectedGame[]>([]);
   const [selectedGame, setSelectedGame] = useState<DetectedGame | null>(null);
@@ -64,6 +68,7 @@ export const FullscreenManager: FC = () => {
   // Browse & Search Mods state
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [sortBy, setSortBy] = useState<string>("endorsements");
+  const [searchPage, setSearchPage] = useState<number>(0);
   const [searchResults, setSearchResults] = useState<NexusModSearchItem[]>([]);
   const [searchTotal, setSearchTotal] = useState<number>(0);
   const [searchLoading, setSearchLoading] = useState<boolean>(false);
@@ -74,7 +79,9 @@ export const FullscreenManager: FC = () => {
   // Collections state
   const [collectionSlug, setCollectionSlug] = useState<string>("");
   const [collectionQuery, setCollectionQuery] = useState<string>("");
+  const [collectionsPage, setCollectionsPage] = useState<number>(0);
   const [collectionsList, setCollectionsList] = useState<NexusCollectionSearchItem[]>([]);
+  const [collectionsTotal, setCollectionsTotal] = useState<number>(0);
   const [collectionsLoading, setCollectionsLoading] = useState<boolean>(false);
 
   // Account & QR state
@@ -90,13 +97,35 @@ export const FullscreenManager: FC = () => {
   const formatError = (err: unknown): string =>
     err instanceof Error ? err.message : String(err);
 
-  const runModSearch = async (game: DetectedGame, queryText: string, sortField: string) => {
+  const scrollToTop = () => {
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
+  const runModSearch = async (
+    game: DetectedGame,
+    queryText: string,
+    sortField: string,
+    pageIndex: number = 0,
+    shouldScrollTop: boolean = false
+  ) => {
     setSearchLoading(true);
     setExpandedModId(null);
+    setSearchPage(pageIndex);
     try {
-      const res = await apiSearchNexusMods(game.nexus_domain, queryText, sortField, 15, 0);
+      const res = await apiSearchNexusMods(
+        game.nexus_domain,
+        queryText,
+        sortField,
+        MODS_PAGE_SIZE,
+        pageIndex * MODS_PAGE_SIZE
+      );
       setSearchResults(res.items);
       setSearchTotal(res.total_count);
+      if (shouldScrollTop) {
+        scrollToTop();
+      }
     } catch (err) {
       toaster.toast({
         title: "DeckMod: Search Error",
@@ -107,11 +136,26 @@ export const FullscreenManager: FC = () => {
     }
   };
 
-  const runCollectionSearch = async (game: DetectedGame, queryText: string) => {
+  const runCollectionSearch = async (
+    game: DetectedGame,
+    queryText: string,
+    pageIndex: number = 0,
+    shouldScrollTop: boolean = false
+  ) => {
     setCollectionsLoading(true);
+    setCollectionsPage(pageIndex);
     try {
-      const cols = await apiSearchNexusCollections(game.nexus_domain, queryText, 8);
-      setCollectionsList(cols);
+      const res = await apiSearchNexusCollections(
+        game.nexus_domain,
+        queryText,
+        COLLECTIONS_PAGE_SIZE,
+        pageIndex * COLLECTIONS_PAGE_SIZE
+      );
+      setCollectionsList(res.items);
+      setCollectionsTotal(res.total_count);
+      if (shouldScrollTop) {
+        scrollToTop();
+      }
     } catch (err) {
       toaster.toast({
         title: "DeckMod: Collections Error",
@@ -148,7 +192,11 @@ export const FullscreenManager: FC = () => {
         setQueue(q);
         setMods(m);
         if (searchResults.length === 0 || preferredAppId !== undefined) {
-          void runModSearch(active, searchQuery, sortBy);
+          void runModSearch(active, searchQuery, sortBy, 0);
+          if (preferredAppId !== undefined) {
+            setCollectionsList([]);
+            setCollectionsPage(0);
+          }
         }
       }
     } catch (err) {
@@ -264,8 +312,19 @@ export const FullscreenManager: FC = () => {
     applySteamLaunchOptions(selectedGame.app_id, res.recommended_launch_options);
   };
 
+  const totalModPages = Math.max(1, Math.ceil(searchTotal / MODS_PAGE_SIZE));
+  const hasPrevModPage = searchPage > 0;
+  const hasNextModPage = (searchPage + 1) * MODS_PAGE_SIZE < searchTotal;
+  const modStartIdx = searchTotal === 0 ? 0 : searchPage * MODS_PAGE_SIZE + 1;
+  const modEndIdx = Math.min(searchTotal, searchPage * MODS_PAGE_SIZE + searchResults.length);
+
+  const totalColPages = Math.max(1, Math.ceil(collectionsTotal / COLLECTIONS_PAGE_SIZE));
+  const hasPrevColPage = collectionsPage > 0;
+  const hasNextColPage = (collectionsPage + 1) * COLLECTIONS_PAGE_SIZE < collectionsTotal;
+
   return (
     <div
+      ref={scrollContainerRef}
       style={{
         marginTop: "40px",
         height: "calc(100% - 40px)",
@@ -351,7 +410,7 @@ export const FullscreenManager: FC = () => {
                         onChange={(opt) => {
                           const nextSort = String(opt.data);
                           setSortBy(nextSort);
-                          void runModSearch(selectedGame, searchQuery, nextSort);
+                          void runModSearch(selectedGame, searchQuery, nextSort, 0);
                         }}
                       />
                     </PanelSectionRow>
@@ -361,7 +420,7 @@ export const FullscreenManager: FC = () => {
                         layout="below"
                         disabled={searchLoading}
                         onClick={() => {
-                          void runModSearch(selectedGame, searchQuery, sortBy);
+                          void runModSearch(selectedGame, searchQuery, sortBy, 0);
                         }}
                       >
                         {searchLoading
@@ -376,7 +435,9 @@ export const FullscreenManager: FC = () => {
                       <div style={{ fontSize: "12px", color: "#8f98a0" }}>
                         {searchLoading
                           ? "Loading catalog..."
-                          : `Showing ${searchResults.length} of ${formatCompactCount(
+                          : `Page ${searchPage + 1} of ${formatCompactCount(
+                              totalModPages
+                            )} • Showing ${modStartIdx}–${modEndIdx} of ${formatCompactCount(
                               searchTotal
                             )} mods`}
                       </div>
@@ -529,6 +590,74 @@ export const FullscreenManager: FC = () => {
                         </PanelSectionRow>
                       );
                     })}
+
+                    {searchTotal > MODS_PAGE_SIZE && (
+                      <PanelSectionRow>
+                        <Field
+                          childrenLayout="below"
+                          childrenContainerWidth="max"
+                          bottomSeparator="none"
+                        >
+                          <Focusable
+                            style={{
+                              boxSizing: "border-box",
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              gap: "14px",
+                              background: "#16202d",
+                              borderRadius: "10px",
+                              padding: "12px 14px",
+                              width: "100%",
+                              border: "1px solid rgba(255, 255, 255, 0.08)",
+                            }}
+                          >
+                            <DialogButton
+                              style={{ width: "170px", minWidth: "170px" }}
+                              disabled={!hasPrevModPage || searchLoading}
+                              onClick={() =>
+                                void runModSearch(
+                                  selectedGame,
+                                  searchQuery,
+                                  sortBy,
+                                  searchPage - 1,
+                                  true
+                                )
+                              }
+                            >
+                              &larr; Previous Page
+                            </DialogButton>
+
+                            <div
+                              style={{
+                                fontSize: "13px",
+                                fontWeight: 700,
+                                color: "#dce4ec",
+                                textAlign: "center",
+                              }}
+                            >
+                              Page {searchPage + 1} of {formatCompactCount(totalModPages)}
+                            </div>
+
+                            <DialogButton
+                              style={{ width: "170px", minWidth: "170px" }}
+                              disabled={!hasNextModPage || searchLoading}
+                              onClick={() =>
+                                void runModSearch(
+                                  selectedGame,
+                                  searchQuery,
+                                  sortBy,
+                                  searchPage + 1,
+                                  true
+                                )
+                              }
+                            >
+                              Next Page &rarr;
+                            </DialogButton>
+                          </Focusable>
+                        </Field>
+                      </PanelSectionRow>
+                    )}
                   </>
                 )}
               </PanelSection>
@@ -572,7 +701,7 @@ export const FullscreenManager: FC = () => {
                       <ButtonItem
                         layout="below"
                         disabled={collectionsLoading}
-                        onClick={() => void runCollectionSearch(selectedGame, collectionQuery)}
+                        onClick={() => void runCollectionSearch(selectedGame, collectionQuery, 0)}
                       >
                         {collectionsLoading ? "Loading Collections..." : "Search Collections"}
                       </ButtonItem>
@@ -659,6 +788,72 @@ export const FullscreenManager: FC = () => {
                         </Field>
                       </PanelSectionRow>
                     ))}
+
+                    {collectionsTotal > COLLECTIONS_PAGE_SIZE && (
+                      <PanelSectionRow>
+                        <Field
+                          childrenLayout="below"
+                          childrenContainerWidth="max"
+                          bottomSeparator="none"
+                        >
+                          <Focusable
+                            style={{
+                              boxSizing: "border-box",
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              gap: "14px",
+                              background: "#16202d",
+                              borderRadius: "10px",
+                              padding: "12px 14px",
+                              width: "100%",
+                              border: "1px solid rgba(255, 255, 255, 0.08)",
+                            }}
+                          >
+                            <DialogButton
+                              style={{ width: "170px", minWidth: "170px" }}
+                              disabled={!hasPrevColPage || collectionsLoading}
+                              onClick={() =>
+                                void runCollectionSearch(
+                                  selectedGame,
+                                  collectionQuery,
+                                  collectionsPage - 1,
+                                  true
+                                )
+                              }
+                            >
+                              &larr; Previous Page
+                            </DialogButton>
+
+                            <div
+                              style={{
+                                fontSize: "13px",
+                                fontWeight: 700,
+                                color: "#dce4ec",
+                                textAlign: "center",
+                              }}
+                            >
+                              Page {collectionsPage + 1} of {formatCompactCount(totalColPages)}
+                            </div>
+
+                            <DialogButton
+                              style={{ width: "170px", minWidth: "170px" }}
+                              disabled={!hasNextColPage || collectionsLoading}
+                              onClick={() =>
+                                void runCollectionSearch(
+                                  selectedGame,
+                                  collectionQuery,
+                                  collectionsPage + 1,
+                                  true
+                                )
+                              }
+                            >
+                              Next Page &rarr;
+                            </DialogButton>
+                          </Focusable>
+                        </Field>
+                      </PanelSectionRow>
+                    )}
 
                     <PanelSectionRow>
                       <TextField

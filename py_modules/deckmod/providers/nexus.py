@@ -66,7 +66,7 @@ query CollectionRevisionMods($domainName: String!, $slug: String!, $revision: In
 class NexusModsProvider(ModProvider):
     provider_id = "nexus"
 
-    def __init__(self, api_key: str, app_name: str = "DeckMod", app_version: str = "0.2.5") -> None:
+    def __init__(self, api_key: str, app_name: str = "DeckMod", app_version: str = "0.2.6") -> None:
         self.api_key = api_key
         self.app_name = app_name
         self.app_version = app_version
@@ -431,7 +431,8 @@ class NexusModsProvider(ModProvider):
         domain_name: str,
         query_text: str = "",
         count: int = 10,
-    ) -> list[dict[str, Any]]:
+        offset: int = 0,
+    ) -> dict[str, Any]:
         """Browses or searches Nexus Collections for `domain_name` via GraphQL v2."""
         clean_q = query_text.strip()
         filter_obj: dict[str, Any] = {
@@ -441,12 +442,14 @@ class NexusModsProvider(ModProvider):
             filter_obj["generalSearch"] = [{"value": clean_q, "op": "WILDCARD"}]
 
         gql = """
-        query SearchCollections($filter: CollectionsSearchFilter, $count: Int) {
+        query SearchCollections($filter: CollectionsSearchFilter, $count: Int, $offset: Int) {
           collectionsV2(
             filter: $filter
             sort: { endorsements: { direction: DESC } }
             count: $count
+            offset: $offset
           ) {
+            totalCount
             nodes {
               slug
               name
@@ -462,7 +465,11 @@ class NexusModsProvider(ModProvider):
         payload = json.dumps(
             {
                 "query": gql,
-                "variables": {"filter": filter_obj, "count": min(max(count, 1), 20)},
+                "variables": {
+                    "filter": filter_obj,
+                    "count": min(max(count, 1), 20),
+                    "offset": max(offset, 0),
+                },
             }
         ).encode("utf-8")
 
@@ -475,22 +482,26 @@ class NexusModsProvider(ModProvider):
         with urllib.request.urlopen(req, timeout=20, context=get_ssl_context()) as resp:
             body = json.loads(resp.read().decode("utf-8"))
 
-        cols = ((body.get("data") or {}).get("collectionsV2") or {}).get("nodes") or []
-        return [
-            {
-                "slug": str(c.get("slug") or ""),
-                "name": str(c.get("name") or "Collection"),
-                "summary": str(c.get("summary") or ""),
-                "endorsements": int(c.get("endorsements") or 0),
-                "total_downloads": int(c.get("totalDownloads") or 0),
-                "author": str((c.get("user") or {}).get("name") or "Unknown"),
-                "thumbnail_url": (c.get("tileImage") or {}).get("thumbnailUrl")
-                or (c.get("tileImage") or {}).get("url"),
-                "web_url": f"https://www.nexusmods.com/games/{domain_name}/collections/{c.get('slug')}",
-            }
-            for c in cols
-            if c.get("slug")
-        ]
+        cols_data = (body.get("data") or {}).get("collectionsV2") or {}
+        cols = cols_data.get("nodes") or []
+        return {
+            "total_count": int(cols_data.get("totalCount") or 0),
+            "items": [
+                {
+                    "slug": str(c.get("slug") or ""),
+                    "name": str(c.get("name") or "Collection"),
+                    "summary": str(c.get("summary") or ""),
+                    "endorsements": int(c.get("endorsements") or 0),
+                    "total_downloads": int(c.get("totalDownloads") or 0),
+                    "author": str((c.get("user") or {}).get("name") or "Unknown"),
+                    "thumbnail_url": (c.get("tileImage") or {}).get("thumbnailUrl")
+                    or (c.get("tileImage") or {}).get("url"),
+                    "web_url": f"https://www.nexusmods.com/games/{domain_name}/collections/{c.get('slug')}",
+                }
+                for c in cols
+                if c.get("slug")
+            ],
+        }
 
 
 def clean_nexus_description(raw_text: str) -> str:

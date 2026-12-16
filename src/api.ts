@@ -128,6 +128,11 @@ export interface NexusModSearchResult {
   items: NexusModSearchItem[];
 }
 
+export interface NexusCollectionSearchResult {
+  total_count: number;
+  items: NexusCollectionSearchItem[];
+}
+
 export interface NexusModFileItem {
   file_id: number;
   name: string;
@@ -230,8 +235,8 @@ export const apiGetNexusModFiles = callable<
 >("get_nexus_mod_files");
 
 export const apiSearchNexusCollections = callable<
-  [domain_name: string, query_text?: string, count?: number],
-  NexusCollectionSearchItem[]
+  [domain_name: string, query_text?: string, count?: number, offset?: number],
+  NexusCollectionSearchResult
 >("search_nexus_collections");
 
 export const apiGetNexusThumbnailDataUri = callable<

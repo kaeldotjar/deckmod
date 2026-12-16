@@ -239,12 +239,12 @@ class Plugin:
         return await asyncio.to_thread(provider.list_mod_files, domain_name, mod_id)
 
     async def search_nexus_collections(
-        self, domain_name: str, query_text: str = "", count: int = 10
-    ) -> list[dict[str, Any]]:
+        self, domain_name: str, query_text: str = "", count: int = 10, offset: int = 0
+    ) -> dict[str, Any]:
         Plugin._ensure_state(self)
         provider = NexusModsProvider(self.db.get_setting("nexus_api_key"))
         return await asyncio.to_thread(
-            provider.search_collections, domain_name, query_text, count
+            provider.search_collections, domain_name, query_text, count, offset
         )
 
     async def get_nexus_thumbnail_data_uri(self, image_url: str) -> str | None:
