@@ -105,6 +105,21 @@ export interface NexusModSearchItem {
   downloads: number;
   endorsements: number;
   thumbnail_url: string | null;
+  web_url?: string;
+}
+
+export interface NexusModRequirement {
+  mod_id: number;
+  name: string;
+  notes: string;
+  is_external: boolean;
+}
+
+export interface NexusModDetails extends NexusModSearchItem {
+  description_text: string;
+  picture_url: string | null;
+  web_url: string;
+  requirements: NexusModRequirement[];
 }
 
 export interface NexusModSearchResult {
@@ -130,6 +145,7 @@ export interface NexusCollectionSearchItem {
   endorsements: number;
   total_downloads: number;
   author: string;
+  web_url?: string;
 }
 
 export const FULLSCREEN_ROUTE = "/deckmod-manager";
@@ -200,6 +216,11 @@ export const apiSearchNexusMods = callable<
   [domain_name: string, query_text?: string, sort_by?: string, count?: number, offset?: number],
   NexusModSearchResult
 >("search_nexus_mods");
+
+export const apiGetNexusModDetails = callable<
+  [domain_name: string, mod_id: number],
+  NexusModDetails | null
+>("get_nexus_mod_details");
 
 export const apiGetNexusModFiles = callable<
   [domain_name: string, mod_id: number],

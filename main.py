@@ -213,6 +213,13 @@ class Plugin:
             provider.search_mods, domain_name, query_text, sort_by, count, offset
         )
 
+    async def get_nexus_mod_details(
+        self, domain_name: str, mod_id: int
+    ) -> dict[str, Any] | None:
+        Plugin._ensure_state(self)
+        provider = NexusModsProvider(self.db.get_setting("nexus_api_key"))
+        return await asyncio.to_thread(provider.get_mod_details, domain_name, mod_id)
+
     async def get_nexus_mod_files(
         self, domain_name: str, mod_id: int
     ) -> list[dict[str, Any]]:

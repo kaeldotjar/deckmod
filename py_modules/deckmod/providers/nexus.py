@@ -17,7 +17,9 @@ Official Nexus Mods provider (REST v1 + GraphQL v2) designed for Free Accounts:
 from __future__ import annotations
 
 import hashlib
+import html
 import json
+import re
 import shutil
 import subprocess
 import urllib.request
@@ -64,7 +66,7 @@ query CollectionRevisionMods($domainName: String!, $slug: String!, $revision: In
 class NexusModsProvider(ModProvider):
     provider_id = "nexus"
 
-    def __init__(self, api_key: str, app_name: str = "DeckMod", app_version: str = "0.2.0") -> None:
+    def __init__(self, api_key: str, app_name: str = "DeckMod", app_version: str = "0.2.1") -> None:
         self.api_key = api_key
         self.app_name = app_name
         self.app_version = app_version
@@ -219,14 +221,16 @@ class NexusModsProvider(ModProvider):
         and even anonymously).
         """
         clean_q = query_text.strip()
+        if clean_q and clean_q.isdigit():
+            detail = self.get_mod_details(domain_name, int(clean_q))
+            items = [detail] if detail else []
+            return {"total_count": len(items), "items": items}
+
         filter_obj: dict[str, Any] = {
             "gameDomainName": [{"value": domain_name, "op": "EQUALS"}],
         }
         if clean_q:
-            if clean_q.isdigit():
-                filter_obj["modId"] = [{"value": clean_q, "op": "EQUALS"}]
-            else:
-                filter_obj["name"] = [{"value": clean_q, "op": "WILDCARD"}]
+            filter_obj["name"] = [{"value": clean_q, "op": "WILDCARD"}]
 
         allowed_sorts = {"endorsements", "downloads", "updatedAt", "createdAt"}
         sort_field = sort_by if sort_by in allowed_sorts else "endorsements"
@@ -286,10 +290,94 @@ class NexusModsProvider(ModProvider):
                     "downloads": int(n.get("downloads") or 0),
                     "endorsements": int(n.get("endorsements") or 0),
                     "thumbnail_url": n.get("thumbnailUrl"),
+                    "web_url": f"https://www.nexusmods.com/{domain_name}/mods/{int(n['modId'])}",
                 }
                 for n in nodes
                 if n.get("modId") is not None
             ],
+        }
+
+    def get_mod_details(self, domain_name: str, mod_id: int) -> dict[str, Any] | None:
+        """
+        Fetches full mod details (cleaned description, promotional image, and required
+        mod dependencies) via GraphQL v2 `legacyModsByDomain`.
+        """
+        gql = """
+        query ModDetails($domain: String!, $modId: Int!) {
+          legacyModsByDomain(ids: [{ gameDomain: $domain, modId: $modId }]) {
+            nodes {
+              modId
+              gameId
+              name
+              summary
+              description
+              pictureUrl
+              thumbnailUrl
+              author
+              version
+              downloads
+              endorsements
+              updatedAt
+              modRequirements {
+                nexusRequirements {
+                  nodes {
+                    modId
+                    modName
+                    notes
+                    externalRequirement
+                  }
+                }
+              }
+            }
+          }
+        }
+        """
+        payload = json.dumps(
+            {"query": gql, "variables": {"domain": domain_name, "modId": int(mod_id)}}
+        ).encode("utf-8")
+
+        req = urllib.request.Request(
+            NEXUS_GRAPHQL_V2,
+            data=payload,
+            headers=self._headers(json_body=True),
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=20, context=get_ssl_context()) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+
+        nodes = (((body.get("data") or {}).get("legacyModsByDomain")) or {}).get("nodes") or []
+        if not nodes:
+            return None
+
+        n = nodes[0]
+        reqs_raw = (
+            ((n.get("modRequirements") or {}).get("nexusRequirements") or {}).get("nodes")
+            or []
+        )
+        requirements = [
+            {
+                "mod_id": int(r["modId"]) if str(r.get("modId") or "").isdigit() else 0,
+                "name": str(r.get("modName") or "Requirement"),
+                "notes": str(r.get("notes") or ""),
+                "is_external": bool(r.get("externalRequirement", False)),
+            }
+            for r in reqs_raw
+            if r.get("modName")
+        ]
+
+        return {
+            "mod_id": int(n["modId"]),
+            "name": str(n.get("name") or f"Mod #{mod_id}"),
+            "summary": str(n.get("summary") or ""),
+            "description_text": clean_nexus_description(str(n.get("description") or "")),
+            "version": str(n.get("version") or "1.0"),
+            "author": str(n.get("author") or "Unknown"),
+            "downloads": int(n.get("downloads") or 0),
+            "endorsements": int(n.get("endorsements") or 0),
+            "picture_url": n.get("pictureUrl") or n.get("thumbnailUrl"),
+            "thumbnail_url": n.get("thumbnailUrl"),
+            "web_url": f"https://www.nexusmods.com/{domain_name}/mods/{int(n['modId'])}",
+            "requirements": requirements,
         }
 
     def list_mod_files(self, domain_name: str, mod_id: int) -> list[dict[str, Any]]:
@@ -395,10 +483,37 @@ class NexusModsProvider(ModProvider):
                 "endorsements": int(c.get("endorsements") or 0),
                 "total_downloads": int(c.get("totalDownloads") or 0),
                 "author": str((c.get("user") or {}).get("name") or "Unknown"),
+                "web_url": f"https://www.nexusmods.com/games/{domain_name}/collections/{c.get('slug')}",
             }
             for c in cols
             if c.get("slug")
         ]
+
+
+def clean_nexus_description(raw_text: str) -> str:
+    """Converts Nexus Mods BBCode + HTML descriptions into clean readable plain text."""
+    if not raw_text:
+        return ""
+    text = raw_text.replace("\ufeff", "")
+    text = re.sub(r"<br\s*/?>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"\[img\].*?\[/img\]", "", text, flags=re.IGNORECASE | re.DOTALL)
+    text = re.sub(r"\[youtube\].*?\[/youtube\]", "", text, flags=re.IGNORECASE | re.DOTALL)
+    text = re.sub(r"\[\*\]", "\n• ", text)
+    text = re.sub(r"\[/?[a-zA-Z0-9_=\s#\"':;/.\-%]+\]", "", text)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = html.unescape(text)
+    lines = [line.strip() for line in text.splitlines()]
+    cleaned_lines: list[str] = []
+    blank_streak = 0
+    for line in lines:
+        if not line:
+            blank_streak += 1
+            if blank_streak <= 1 and cleaned_lines:
+                cleaned_lines.append("")
+        else:
+            blank_streak = 0
+            cleaned_lines.append(line)
+    return "\n".join(cleaned_lines).strip()
 
 
 def extract_and_apply_economy_mode(

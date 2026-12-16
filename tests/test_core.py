@@ -14,6 +14,7 @@ from deckmod.fomod import apply_fomod_choices, find_fomod_config_xml, parse_fomo
 from deckmod.games.registry import BUILTIN_GAMES
 from deckmod.nxm_ipc import parse_nxm_uri
 from deckmod.proton import build_proton_launch_options, detect_installed_games, normalize_game_title
+from deckmod.providers.nexus import clean_nexus_description
 
 
 class DeckModCoreTests(unittest.TestCase):
@@ -143,6 +144,14 @@ class DeckModCoreTests(unittest.TestCase):
             self.assertEqual(len(found), 1)
             self.assertEqual(found[0]["app_id"], 2054970)
             self.assertEqual(found[0]["nexus_domain"], "dragonsdogma2")
+
+    def test_clean_nexus_bbcode_description(self) -> None:
+        raw = "[center][img]https://example.com/a.png[/img][/center]<br />[b]Features[/b][list][*]Fast UI[/*][*]Controller support &amp; 800p[/*][/list]"
+        cleaned = clean_nexus_description(raw)
+        self.assertIn("Features", cleaned)
+        self.assertIn("• Fast UI", cleaned)
+        self.assertIn("• Controller support & 800p", cleaned)
+        self.assertNotIn("https://example.com/a.png", cleaned)
 
 
 if __name__ == "__main__":
