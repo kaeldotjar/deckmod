@@ -17,6 +17,12 @@ from pathlib import Path
 
 
 def get_socket_path() -> Path:
+    if hasattr(os, "getuid"):
+        uid = os.getuid()
+        user_run_dir = Path(f"/run/user/{uid}")
+        if user_run_dir.is_dir() and os.access(user_run_dir, os.W_OK):
+            return user_run_dir / "deckmod_nxm.sock"
+        return Path("/tmp") / f"deckmod_nxm_{uid}.sock"
     runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
     return Path(runtime_dir) / "deckmod_nxm.sock"
 

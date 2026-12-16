@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+import tempfile
 import unittest
 import urllib.error
 import urllib.request
@@ -11,10 +12,12 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT_DIR))
 sys.path.insert(0, str(ROOT_DIR / "py_modules"))
 
+import main as plugin_main
 from deckmod.qr_auth import QrPairingServer
-from deckmod.qr_svg import build_qr_matrix, generate_qr_svg_data_uri
+from deckmod.qr_svg import build_qr_matrix, generate_qr_svg_data_uri, generate_qr_svg_parts
 
 
 class QrPairingTests(unittest.IsolatedAsyncioTestCase):
@@ -38,6 +41,43 @@ class QrPairingTests(unittest.IsolatedAsyncioTestCase):
         data_uri = generate_qr_svg_data_uri(url)
         self.assertTrue(data_uri.startswith("data:image/svg+xml;utf8,"))
         self.assertIn("%3Csvg", data_uri)
+
+        svg_path, viewbox_size = generate_qr_svg_parts(url)
+        self.assertTrue(svg_path.startswith("M"))
+        self.assertEqual(viewbox_size, size + 8)
+
+    async def test_decky_uninstantiated_plugin_class_qr_rpc(self) -> None:
+        """
+        Decky Loader's sandboxed_plugin.py passes the uninstantiated `Plugin` class
+        itself as `self` (e.g. `await Plugin._main(Plugin)` and `await Plugin.start_qr_pairing(Plugin)`).
+        Verify that QR pairing starts, serves HTML, and stops cleanly in that exact mode.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            orig_runtime = plugin_main.decky.DECKY_PLUGIN_RUNTIME_DIR
+            orig_settings = plugin_main.decky.DECKY_PLUGIN_SETTINGS_DIR
+            plugin_main.decky.DECKY_PLUGIN_RUNTIME_DIR = str(Path(tmp) / "runtime")
+            plugin_main.decky.DECKY_PLUGIN_SETTINGS_DIR = str(Path(tmp) / "settings")
+            # Reset any previous class-level attributes
+            for attr in ("db", "deployer", "qr_pairing", "nxm_server", "pending_fomods"):
+                if hasattr(plugin_main.Plugin, attr):
+                    delattr(plugin_main.Plugin, attr)
+
+            try:
+                await plugin_main.Plugin._main(plugin_main.Plugin)  # type: ignore[arg-type]
+                sess = await plugin_main.Plugin.start_qr_pairing(plugin_main.Plugin)  # type: ignore[arg-type]
+                self.assertEqual(len(sess["pin"]), 4)
+                self.assertTrue(sess["qr_svg_path"].startswith("M"))
+                self.assertGreater(sess["qr_viewbox_size"], 25)
+                self.assertGreater(sess["port"], 0)
+                stopped = await plugin_main.Plugin.stop_qr_pairing(plugin_main.Plugin)  # type: ignore[arg-type]
+                self.assertTrue(stopped["stopped"])
+                await plugin_main.Plugin._unload(plugin_main.Plugin)  # type: ignore[arg-type]
+            finally:
+                plugin_main.decky.DECKY_PLUGIN_RUNTIME_DIR = orig_runtime
+                plugin_main.decky.DECKY_PLUGIN_SETTINGS_DIR = orig_settings
+                for attr in ("db", "deployer", "qr_pairing", "nxm_server", "pending_fomods"):
+                    if hasattr(plugin_main.Plugin, attr):
+                        delattr(plugin_main.Plugin, attr)
 
     async def test_end_to_end_phone_qr_pairing_lifecycle(self) -> None:
         saved_keys: list[str] = []

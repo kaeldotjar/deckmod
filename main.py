@@ -65,47 +65,72 @@ class Plugin:
     qr_pairing: QrPairingServer
     pending_fomods: dict[str, dict[str, Any]]
 
+    def _ensure_state(self) -> None:
+        """
+        Ensures core state is initialized whether Decky Loader passes the uninstantiated
+        `Plugin` class as `self` (`Plugin.method(Plugin, ...)`) or a test instantiates `Plugin()`.
+        """
+        if getattr(self, "db", None) is None:
+            runtime_dir = Path(decky.DECKY_PLUGIN_RUNTIME_DIR)
+            settings_dir = Path(decky.DECKY_PLUGIN_SETTINGS_DIR)
+            runtime_dir.mkdir(parents=True, exist_ok=True)
+            settings_dir.mkdir(parents=True, exist_ok=True)
+            self.db = DeckModDB(runtime_dir / "deckmod.sqlite3")
+
+        if getattr(self, "deployer", None) is None:
+            self.deployer = HardlinkDeployer(self.db)
+
+        if getattr(self, "pending_fomods", None) is None:
+            self.pending_fomods = {}
+
+        if getattr(self, "qr_pairing", None) is None:
+            self.qr_pairing = QrPairingServer(
+                on_validate_and_save_key=lambda key: Plugin.save_nexus_api_key(self, key),
+                on_pairing_complete=lambda info: Plugin._on_qr_auth_completed(self, info),
+            )
+
     async def _main(self) -> None:
-        runtime_dir = Path(decky.DECKY_PLUGIN_RUNTIME_DIR)
-        settings_dir = Path(decky.DECKY_PLUGIN_SETTINGS_DIR)
-        runtime_dir.mkdir(parents=True, exist_ok=True)
-        settings_dir.mkdir(parents=True, exist_ok=True)
+        Plugin._ensure_state(self)
 
-        self.db = DeckModDB(runtime_dir / "deckmod.sqlite3")
-        self.deployer = HardlinkDeployer(self.db)
-        self.pending_fomods = {}
-        self.qr_pairing = QrPairingServer(
-            on_validate_and_save_key=self.save_nexus_api_key,
-            on_pairing_complete=self._on_qr_auth_completed,
-        )
+        try:
+            handler_script = Path(decky.DECKY_PLUGIN_DIR) / "scripts" / "nxm_handler.py"
+            register_steamos_nxm_handler(handler_script)
+        except Exception as exc:  # noqa: BLE001
+            decky.logger.error(f"Non-fatal warning registering nxm:// handler: {exc}")
 
-        handler_script = Path(decky.DECKY_PLUGIN_DIR) / "scripts" / "nxm_handler.py"
-        register_steamos_nxm_handler(handler_script)
+        try:
+            self.nxm_server = NxmSocketServer(
+                lambda nxm: Plugin._on_nxm_link_captured(self, nxm)
+            )
+            await self.nxm_server.start()
+        except Exception as exc:  # noqa: BLE001
+            decky.logger.error(f"Non-fatal warning starting NXM Unix socket server: {exc}")
 
-        self.nxm_server = NxmSocketServer(self._on_nxm_link_captured)
-        await self.nxm_server.start()
         decky.logger.info("DeckMod started successfully and listening for nxm:// links")
 
     async def _unload(self) -> None:
-        if hasattr(self, "qr_pairing"):
+        if getattr(self, "qr_pairing", None) is not None:
             await self.qr_pairing.stop()
-        if hasattr(self, "nxm_server"):
+        if getattr(self, "nxm_server", None) is not None:
             await self.nxm_server.stop()
 
     # -------------------- Settings & Nexus Account --------------------
 
     async def start_qr_pairing(self) -> dict[str, Any]:
+        Plugin._ensure_state(self)
         session = await self.qr_pairing.start_session()
         return asdict(session)
 
     async def stop_qr_pairing(self) -> dict[str, bool]:
-        await self.qr_pairing.stop()
+        if getattr(self, "qr_pairing", None) is not None:
+            await self.qr_pairing.stop()
         return {"stopped": True}
 
     async def _on_qr_auth_completed(self, user_info: dict[str, Any]) -> None:
         await decky.emit("auth_completed", user_info)
 
     async def save_nexus_api_key(self, api_key: str) -> dict[str, Any]:
+        Plugin._ensure_state(self)
         provider = NexusModsProvider(api_key.strip())
         user_info = await provider.validate_credentials()
         self.db.set_setting("nexus_api_key", api_key.strip())
@@ -114,6 +139,7 @@ class Plugin:
         return user_info
 
     async def get_status(self) -> dict[str, Any]:
+        Plugin._ensure_state(self)
         return {
             "has_api_key": bool(self.db.get_setting("nexus_api_key")),
             "user_name": self.db.get_setting("nexus_user_name"),
@@ -124,6 +150,7 @@ class Plugin:
     # -------------------- Game Detection (SSD + MicroSD) --------------------
 
     async def scan_games(self) -> list[dict[str, Any]]:
+        Plugin._ensure_state(self)
         registry = load_game_registry(Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "games")
         found = detect_installed_games(registry)
         for g in found:
@@ -147,6 +174,7 @@ class Plugin:
     async def enqueue_collection(
         self, app_id: int, domain_name: str, collection_slug: str, revision: int | None = None
     ) -> dict[str, Any]:
+        Plugin._ensure_state(self)
         api_key = self.db.get_setting("nexus_api_key")
         if not api_key:
             raise RuntimeError("Configure your Nexus Mods API key before downloading Collections.")
@@ -173,6 +201,7 @@ class Plugin:
     async def enqueue_single_mod(
         self, app_id: int, domain_name: str, mod_id: int, file_id: int, mod_name: str
     ) -> dict[str, Any]:
+        Plugin._ensure_state(self)
         provider = NexusModsProvider(self.db.get_setting("nexus_api_key"))
         url = provider.build_free_download_page_url(domain_name, mod_id, file_id)
         queue_id = self.db.enqueue_guided_download(
@@ -186,6 +215,7 @@ class Plugin:
         return {"queue_id": queue_id, "web_download_url": url}
 
     async def get_download_queue(self, app_id: int | None = None) -> list[dict[str, Any]]:
+        Plugin._ensure_state(self)
         return self.db.list_queue(app_id)
 
     async def _on_nxm_link_captured(self, nxm: ParsedNxmUri) -> None:
@@ -194,9 +224,10 @@ class Plugin:
         Steam's built-in browser.
         """
         await decky.emit("nxm_captured", {"domain": nxm.nexus_domain, "mod_id": nxm.mod_id, "file_id": nxm.file_id})
-        asyncio.create_task(self._download_and_install_nxm(nxm))
+        asyncio.create_task(Plugin._download_and_install_nxm(self, nxm))
 
     async def _download_and_install_nxm(self, nxm: ParsedNxmUri) -> None:
+        Plugin._ensure_state(self)
         api_key = self.db.get_setting("nexus_api_key")
         provider = NexusModsProvider(api_key)
         matched = self.db.match_pending_nxm(nxm.nexus_domain, nxm.mod_id, nxm.file_id)
@@ -280,7 +311,7 @@ class Plugin:
 
             if queue_id:
                 self.db.update_queue_status(queue_id, "installed")
-            await self.deploy_game_mods(app_id)
+            await Plugin.deploy_game_mods(self, app_id)
             await decky.emit("queue_updated", {"queue_id": queue_id, "status": "installed"})
         except Exception as exc:  # noqa: BLE001
             decky.logger.error(f"Failed to process NXM link: {exc}")
@@ -291,15 +322,18 @@ class Plugin:
     # -------------------- Mods, Deployment, Priority & Vanilla Mode --------------------
 
     async def get_mods(self, app_id: int) -> list[dict[str, Any]]:
+        Plugin._ensure_state(self)
         return self.db.list_mods(app_id)
 
     async def toggle_mod(self, app_id: int, mod_id: int, enabled: bool) -> dict[str, Any]:
+        Plugin._ensure_state(self)
         self.db.set_mod_enabled(mod_id, enabled)
-        return await self.deploy_game_mods(app_id)
+        return await Plugin.deploy_game_mods(self, app_id)
 
     async def update_mod_priority(self, app_id: int, ordered_mod_ids: list[int]) -> dict[str, Any]:
+        Plugin._ensure_state(self)
         self.db.reorder_mod_priority(app_id, ordered_mod_ids)
-        return await self.deploy_game_mods(app_id)
+        return await Plugin.deploy_game_mods(self, app_id)
 
     async def set_vanilla_online_mode(
         self, app_id: int, vanilla_enabled: bool, current_launch_options: str = ""
@@ -309,6 +343,7 @@ class Plugin:
         removes all hardlinks from the game directory, restores original files, and
         returns clean Launch Options for the frontend to apply via SteamClient.
         """
+        Plugin._ensure_state(self)
         game_row = self.db.get_game(app_id)
         if not game_row:
             raise RuntimeError("Game not found in database.")
@@ -333,11 +368,14 @@ class Plugin:
             }
 
         self.db.set_vanilla_mode(app_id, False)
-        return await self.deploy_game_mods(app_id, base_launch_options=game_row.get("original_launch_options", ""))
+        return await Plugin.deploy_game_mods(
+            self, app_id, base_launch_options=game_row.get("original_launch_options", "")
+        )
 
     async def deploy_game_mods(
         self, app_id: int, base_launch_options: str = ""
     ) -> dict[str, Any]:
+        Plugin._ensure_state(self)
         game_row = self.db.get_game(app_id)
         if not game_row:
             raise RuntimeError("Game not found.")
@@ -371,9 +409,11 @@ class Plugin:
     # -------------------- Interactive FOMOD Wizard & LOOT --------------------
 
     async def get_pending_fomods(self) -> list[dict[str, Any]]:
+        Plugin._ensure_state(self)
         return list(self.pending_fomods.values())
 
     async def get_fomod_image_data_uri(self, session_id: str, image_rel_path: str) -> str | None:
+        Plugin._ensure_state(self)
         sess = self.pending_fomods.get(session_id)
         if not sess or not image_rel_path:
             return None
@@ -402,6 +442,7 @@ class Plugin:
     async def complete_fomod_install(
         self, session_id: str, selected_options: dict[str, dict[str, list[str]]]
     ) -> dict[str, Any]:
+        Plugin._ensure_state(self)
         sess = self.pending_fomods.pop(session_id, None)
         if not sess:
             raise RuntimeError("FOMOD session not found or already completed.")
@@ -434,11 +475,12 @@ class Plugin:
         if queue_id:
             self.db.update_queue_status(int(queue_id), "installed")
 
-        deploy_res = await self.deploy_game_mods(app_id)
+        deploy_res = await Plugin.deploy_game_mods(self, app_id)
         await decky.emit("queue_updated", {"queue_id": queue_id, "status": "installed"})
         return {"copied_files": copied_files, "deploy": deploy_res}
 
     async def cancel_fomod_install(self, session_id: str) -> dict[str, bool]:
+        Plugin._ensure_state(self)
         sess = self.pending_fomods.pop(session_id, None)
         if sess:
             shutil.rmtree(Path(sess["extracted_path"]), ignore_errors=True)
@@ -448,6 +490,7 @@ class Plugin:
         return {"cancelled": True}
 
     async def sort_load_order(self, app_id: int) -> dict[str, Any]:
+        Plugin._ensure_state(self)
         game_row = self.db.get_game(app_id)
         if not game_row:
             raise RuntimeError("Game is not configured.")

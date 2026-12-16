@@ -14,25 +14,47 @@ from __future__ import annotations
 import asyncio
 import html
 import json
+import re
 import secrets
 import socket
+import subprocess
 import time
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 from urllib.parse import parse_qs, urlparse
 
-from .qr_svg import generate_qr_svg_data_uri
+from .qr_svg import generate_qr_svg_data_uri, generate_qr_svg_parts
 
 
 def detect_lan_ipv4() -> str:
-    """Discovers the active Wi-Fi/LAN IPv4 address without transmitting packets."""
+    """
+    Discovers the active Wi-Fi/LAN IPv4 address without transmitting packets.
+    Uses unicast targets (never broadcast addresses like 10.255.255.255, which raise
+    EACCES without SO_BROADCAST on Linux) and falls back to `ip -4 -o addr` on SteamOS.
+    """
+    for probe_ip in ("8.8.8.8", "1.1.1.1", "192.168.1.1"):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect((probe_ip, 80))
+                ip = str(s.getsockname()[0])
+                if ip and not ip.startswith("127."):
+                    return ip
+        except OSError:
+            continue
+
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("10.255.255.255", 1))
-            ip = str(s.getsockname()[0])
-            if ip and not ip.startswith("127."):
-                return ip
-    except OSError:
+        proc = subprocess.run(
+            ["ip", "-4", "-o", "addr", "show", "scope", "global"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=2,
+        )
+        for match in re.finditer(r"inet\s+(\d+\.\d+\.\d+\.\d+)/", proc.stdout):
+            candidate = match.group(1)
+            if not candidate.startswith("127."):
+                return candidate
+    except (OSError, subprocess.SubprocessError):
         pass
 
     try:
@@ -50,6 +72,8 @@ class PairingSessionInfo:
     url: str
     pin: str
     qr_svg_data_uri: str
+    qr_svg_path: str
+    qr_viewbox_size: int
     expires_in_seconds: int
     lan_ip: str
     port: int
@@ -203,12 +227,15 @@ class QrPairingServer:
         self._expiry_task = asyncio.create_task(self._auto_expire_loop())
 
         url = f"http://{self._lan_ip}:{self._port}/a?t={self._token}"
+        qr_path, qr_size = generate_qr_svg_parts(url)
         qr_svg = generate_qr_svg_data_uri(url)
 
         return PairingSessionInfo(
             url=url,
             pin=self._pin,
             qr_svg_data_uri=qr_svg,
+            qr_svg_path=qr_path,
+            qr_viewbox_size=qr_size,
             expires_in_seconds=self._ttl_seconds,
             lan_ip=self._lan_ip,
             port=self._port,

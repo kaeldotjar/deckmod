@@ -297,13 +297,11 @@ def _penalty_score(grid: list[list[bool]], size: int) -> int:
     return penalty
 
 
-def generate_qr_svg_data_uri(text: str, quiet_zone: int = 4) -> str:
+def generate_qr_svg_parts(text: str, quiet_zone: int = 4) -> tuple[str, int]:
     """
-    Generates an SVG data URI ('data:image/svg+xml;utf8,...') ready for <img src=... />
-    in Decky Loader's React UI, with high contrast for Deck or TV screens.
+    Returns (svg_path_d, viewbox_size) so React can render a native <svg> DOM element
+    directly without relying on <img src="data:image/svg+xml..." /> (immune to Steam CEF CSP).
     """
-    from urllib.parse import quote
-
     matrix = build_qr_matrix(text)
     size = len(matrix)
     total = size + quiet_zone * 2
@@ -314,7 +312,17 @@ def generate_qr_svg_data_uri(text: str, quiet_zone: int = 4) -> str:
             if dark:
                 rects.append(f"M{c + quiet_zone},{r + quiet_zone}h1v1h-1z")
 
-    path_d = "".join(rects)
+    return "".join(rects), total
+
+
+def generate_qr_svg_data_uri(text: str, quiet_zone: int = 4) -> str:
+    """
+    Generates an SVG data URI ('data:image/svg+xml;utf8,...') ready for <img src=... />
+    in Decky Loader's React UI, with high contrast for Deck or TV screens.
+    """
+    from urllib.parse import quote
+
+    path_d, total = generate_qr_svg_parts(text, quiet_zone=quiet_zone)
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {total} {total}" '
         f'shape-rendering="crispEdges">'

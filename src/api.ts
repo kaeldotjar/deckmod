@@ -45,6 +45,8 @@ export interface QrPairingSession {
   url: string;
   pin: string;
   qr_svg_data_uri: string;
+  qr_svg_path: string;
+  qr_viewbox_size: number;
   expires_in_seconds: number;
   lan_ip: string;
   port: number;

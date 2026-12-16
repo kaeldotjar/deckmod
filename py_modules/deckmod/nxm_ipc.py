@@ -61,38 +61,63 @@ def parse_nxm_uri(uri: str) -> ParsedNxmUri:
     )
 
 
+def get_nxm_socket_path() -> Path:
+    """
+    Resolves a deterministic, user-writable Unix Domain Socket path shared by both
+    the Decky sandboxed backend (uid=1000, which may inherit root's XDG_RUNTIME_DIR)
+    and Steam's xdg-open handler.
+    """
+    if hasattr(os, "getuid"):
+        uid = os.getuid()
+        user_run_dir = Path(f"/run/user/{uid}")
+        if user_run_dir.is_dir() and os.access(user_run_dir, os.W_OK):
+            return user_run_dir / "deckmod_nxm.sock"
+        return Path("/tmp") / f"deckmod_nxm_{uid}.sock"
+
+    runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+    return Path(runtime_dir) / "deckmod_nxm.sock"
+
+
 def register_steamos_nxm_handler(handler_script: Path) -> bool:
     """
     Registers ~/.local/share/applications/deckmod-nxm.desktop as the default
-    handler for x-scheme-handler/nxm on Linux / SteamOS.
+    handler for x-scheme-handler/nxm on Linux / SteamOS without requiring root
+    or modifying root-owned plugin files.
     """
     if os.name != "posix":
         return False
 
-    apps_dir = Path.home() / ".local" / "share" / "applications"
-    apps_dir.mkdir(parents=True, exist_ok=True)
-    desktop_file = apps_dir / "deckmod-nxm.desktop"
+    try:
+        apps_dir = Path.home() / ".local" / "share" / "applications"
+        apps_dir.mkdir(parents=True, exist_ok=True)
+        desktop_file = apps_dir / "deckmod-nxm.desktop"
 
-    handler_script.chmod(0o755)
-    desktop_contents = (
-        "[Desktop Entry]\n"
-        "Type=Application\n"
-        "Name=DeckMod NXM Handler\n"
-        f'Exec=/usr/bin/env python3 "{handler_script}" %u\n'
-        "StartupNotify=false\n"
-        "NoDisplay=true\n"
-        "MimeType=x-scheme-handler/nxm;\n"
-    )
-    desktop_file.write_text(desktop_contents, encoding="utf-8")
+        # Note: Do NOT call handler_script.chmod() here! Decky Loader extracts
+        # plugin files as root:root and runs non-root plugins as 'deck' (uid=1000),
+        # so chmod() raises PermissionError. Invoking via '/usr/bin/env python3'
+        # works even without modifying file ownership/mode.
+        desktop_contents = (
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=DeckMod NXM Handler\n"
+            f'Exec=/usr/bin/env python3 "{handler_script}" %u\n'
+            "StartupNotify=false\n"
+            "NoDisplay=true\n"
+            "MimeType=x-scheme-handler/nxm;\n"
+        )
+        desktop_file.write_text(desktop_contents, encoding="utf-8")
+    except OSError:
+        return False
 
-    subprocess.run(
+    for cmd in (
         ["xdg-mime", "default", "deckmod-nxm.desktop", "x-scheme-handler/nxm"],
-        check=False,
-    )
-    subprocess.run(
         ["update-desktop-database", str(apps_dir)],
-        check=False,
-    )
+    ):
+        try:
+            subprocess.run(cmd, check=False, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
     return True
 
 
@@ -102,15 +127,17 @@ class NxmSocketServer:
     def __init__(self, on_nxm_received: Callable[[ParsedNxmUri], Awaitable[None]]) -> None:
         self._on_nxm_received = on_nxm_received
         self._server: asyncio.AbstractServer | None = None
-        runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
-        self.socket_path = Path(runtime_dir) / "deckmod_nxm.sock"
+        self.socket_path = get_nxm_socket_path()
 
     async def start(self) -> None:
         if os.name != "posix" or not hasattr(asyncio, "start_unix_server"):
             return
 
-        if self.socket_path.exists():
-            self.socket_path.unlink()
+        try:
+            if self.socket_path.exists():
+                self.socket_path.unlink()
+        except OSError:
+            pass
 
         self._server = await asyncio.start_unix_server(
             self._handle_client, path=str(self.socket_path)
@@ -133,5 +160,9 @@ class NxmSocketServer:
         if self._server is not None:
             self._server.close()
             await self._server.wait_closed()
-        if self.socket_path.exists():
-            self.socket_path.unlink()
+            self._server = None
+        try:
+            if self.socket_path.exists():
+                self.socket_path.unlink()
+        except OSError:
+            pass

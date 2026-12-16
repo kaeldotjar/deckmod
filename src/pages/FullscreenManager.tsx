@@ -8,7 +8,7 @@ import {
   Tabs,
   TextField,
 } from "@decky/ui";
-import { addEventListener, removeEventListener } from "@decky/api";
+import { addEventListener, removeEventListener, toaster } from "@decky/api";
 import { FC, useEffect, useState } from "react";
 import {
   DetectedGame,
@@ -41,32 +41,60 @@ export const FullscreenManager: FC = () => {
   const [apiKeyInput, setApiKeyInput] = useState<string>("");
   const [userLabel, setUserLabel] = useState<string>("Not connected");
   const [qrSession, setQrSession] = useState<QrPairingSession | null>(null);
+  const [qrLoading, setQrLoading] = useState<boolean>(false);
+  const [qrError, setQrError] = useState<string>("");
   const [showManualKey, setShowManualKey] = useState<boolean>(false);
   const [pendingFomods, setPendingFomods] = useState<PendingFomodSession[]>([]);
   const [lootSummary, setLootSummary] = useState<string>("");
 
+  const formatError = (err: unknown): string =>
+    err instanceof Error ? err.message : String(err);
+
   const reloadAll = async () => {
-    const [status, detected, fomods] = await Promise.all([
-      apiGetStatus(),
-      apiScanGames(),
-      apiGetPendingFomods(),
-    ]);
-    setPendingFomods(fomods);
-    if (status.has_api_key) {
-      setUserLabel(
-        `${status.user_name} (${status.is_premium ? "Premium" : "Free Account"})`
-      );
-    }
-    setGames(detected);
-    const active = selectedGame ?? detected[0] ?? null;
-    setSelectedGame(active);
-    if (active) {
-      const [q, m] = await Promise.all([
-        apiGetDownloadQueue(active.app_id),
-        apiGetMods(active.app_id),
+    try {
+      const [status, detected, fomods] = await Promise.all([
+        apiGetStatus(),
+        apiScanGames(),
+        apiGetPendingFomods(),
       ]);
-      setQueue(q);
-      setMods(m);
+      setPendingFomods(fomods);
+      if (status.has_api_key) {
+        setUserLabel(
+          `${status.user_name} (${status.is_premium ? "Premium" : "Free Account"})`
+        );
+      }
+      setGames(detected);
+      const active = selectedGame ?? detected[0] ?? null;
+      setSelectedGame(active);
+      if (active) {
+        const [q, m] = await Promise.all([
+          apiGetDownloadQueue(active.app_id),
+          apiGetMods(active.app_id),
+        ]);
+        setQueue(q);
+        setMods(m);
+      }
+    } catch (err) {
+      setQrError(`Backend error: ${formatError(err)}`);
+    }
+  };
+
+  const handleStartQr = async () => {
+    if (qrLoading) return;
+    setQrLoading(true);
+    setQrError("");
+    try {
+      const sess = await apiStartQrPairing();
+      setQrSession(sess);
+    } catch (err) {
+      const msg = formatError(err);
+      setQrError(`Failed to start QR Code server: ${msg}`);
+      toaster.toast({
+        title: "DeckMod: QR Pairing Error",
+        body: msg,
+      });
+    } finally {
+      setQrLoading(false);
     }
   };
 
@@ -157,7 +185,20 @@ export const FullscreenManager: FC = () => {
                           selectedGame.app_id,
                           selectedGame.nexus_domain,
                           collectionSlug.trim()
-                        ).then(() => reloadAll());
+                        )
+                          .then((res) => {
+                            toaster.toast({
+                              title: "DeckMod: Collection Loaded",
+                              body: `${res.queued_count} mod(s) added to queue.`,
+                            });
+                            return reloadAll();
+                          })
+                          .catch((err) => {
+                            toaster.toast({
+                              title: "DeckMod: Collection Error",
+                              body: formatError(err),
+                            });
+                          });
                       }}
                     >
                       Load Collection into Pausable Queue
@@ -258,16 +299,37 @@ export const FullscreenManager: FC = () => {
             title: "Nexus Account & Games",
             content: (
               <PanelSection title={`Nexus Mods Status: ${userLabel}`}>
+                {qrError && (
+                  <PanelSectionRow>
+                    <div
+                      style={{
+                        background: "rgba(220, 53, 69, 0.2)",
+                        border: "1px solid #dc3545",
+                        color: "#ff9aa2",
+                        borderRadius: "10px",
+                        padding: "10px 14px",
+                        fontSize: "13px",
+                        width: "100%",
+                      }}
+                    >
+                      {qrError}
+                    </div>
+                  </PanelSectionRow>
+                )}
+
                 {!qrSession ? (
                   <PanelSectionRow>
                     <ButtonItem
                       layout="below"
+                      disabled={qrLoading}
                       description="Scan with your phone camera on the same Wi-Fi to paste your API Key without using the virtual keyboard"
                       onClick={() => {
-                        void apiStartQrPairing().then((sess) => setQrSession(sess));
+                        void handleStartQr();
                       }}
                     >
-                      Connect via Phone QR Code (Recommended)
+                      {qrLoading
+                        ? "Starting Wi-Fi QR Server..."
+                        : "Connect via Phone QR Code (Recommended)"}
                     </ButtonItem>
                   </PanelSectionRow>
                 ) : (
@@ -283,9 +345,11 @@ export const FullscreenManager: FC = () => {
                         width: "100%",
                       }}
                     >
-                      <img
-                        src={qrSession.qr_svg_data_uri}
-                        alt="Wi-Fi Pairing QR Code"
+                      <svg
+                        viewBox={`0 0 ${qrSession.qr_viewbox_size || 37} ${qrSession.qr_viewbox_size || 37}`}
+                        shapeRendering="crispEdges"
+                        role="img"
+                        aria-label="Wi-Fi Pairing QR Code"
                         style={{
                           width: "176px",
                           height: "176px",
@@ -293,7 +357,15 @@ export const FullscreenManager: FC = () => {
                           background: "#ffffff",
                           flexShrink: 0,
                         }}
-                      />
+                      >
+                        <rect
+                          width={qrSession.qr_viewbox_size || 37}
+                          height={qrSession.qr_viewbox_size || 37}
+                          fill="#ffffff"
+                          rx="1.5"
+                        />
+                        <path d={qrSession.qr_svg_path} fill="#0e141b" />
+                      </svg>
                       <div style={{ flex: 1 }}>
                         <div style={{ fontSize: "13px", color: "#8f98a0" }}>
                           PHONE CONFIRMATION PIN
@@ -309,10 +381,13 @@ export const FullscreenManager: FC = () => {
                         >
                           {qrSession.pin}
                         </div>
-                        <div style={{ fontSize: "13px", lineHeight: 1.45, marginBottom: "10px" }}>
+                        <div style={{ fontSize: "13px", lineHeight: 1.45, marginBottom: "6px" }}>
                           1. Connect your phone to the same Wi-Fi ({qrSession.lan_ip})<br />
                           2. Point your camera at the QR Code<br />
                           3. Tap Open Nexus, copy your Personal API Key, and submit!
+                        </div>
+                        <div style={{ fontSize: "11px", color: "#8f98a0", marginBottom: "10px", wordBreak: "break-all" }}>
+                          Direct URL: {qrSession.url}
                         </div>
                         <DialogButton
                           style={{ width: "200px" }}
@@ -366,7 +441,17 @@ export const FullscreenManager: FC = () => {
                         layout="below"
                         onClick={() => {
                           if (!apiKeyInput.trim()) return;
-                          void apiSaveNexusApiKey(apiKeyInput.trim()).then(() => reloadAll());
+                          void apiSaveNexusApiKey(apiKeyInput.trim())
+                            .then((user) => {
+                              toaster.toast({
+                                title: "DeckMod: Nexus Account Saved!",
+                                body: `Connected as ${user.name}.`,
+                              });
+                              return reloadAll();
+                            })
+                            .catch((err) => {
+                              setQrError(`Failed to validate API Key: ${formatError(err)}`);
+                            });
                         }}
                       >
                         Validate & Save Free Account
