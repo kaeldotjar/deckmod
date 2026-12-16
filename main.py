@@ -50,7 +50,7 @@ from deckmod.db import DeckModDB
 from deckmod.deployer import HardlinkDeployer, resolve_same_partition_staging
 from deckmod.fomod import apply_fomod_choices, find_fomod_config_xml, parse_fomod
 from deckmod.games.registry import GameDefinition, load_game_registry
-from deckmod.http_ssl import download_https_file
+from deckmod.http_ssl import download_https_file, fetch_nexus_image_data_uri
 from deckmod.loot_sorter import sort_plugins_for_game
 from deckmod.nxm_ipc import NxmSocketServer, ParsedNxmUri, register_steamos_nxm_handler
 from deckmod.proton import build_proton_launch_options, detect_installed_games
@@ -246,6 +246,9 @@ class Plugin:
         return await asyncio.to_thread(
             provider.search_collections, domain_name, query_text, count
         )
+
+    async def get_nexus_thumbnail_data_uri(self, image_url: str) -> str | None:
+        return await asyncio.to_thread(fetch_nexus_image_data_uri, image_url)
 
     # -------------------- Free Queue & Nexus Collections --------------------
 

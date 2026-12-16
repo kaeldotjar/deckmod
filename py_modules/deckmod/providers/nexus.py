@@ -66,7 +66,7 @@ query CollectionRevisionMods($domainName: String!, $slug: String!, $revision: In
 class NexusModsProvider(ModProvider):
     provider_id = "nexus"
 
-    def __init__(self, api_key: str, app_name: str = "DeckMod", app_version: str = "0.2.4") -> None:
+    def __init__(self, api_key: str, app_name: str = "DeckMod", app_version: str = "0.2.5") -> None:
         self.api_key = api_key
         self.app_name = app_name
         self.app_version = app_version
@@ -453,6 +453,7 @@ class NexusModsProvider(ModProvider):
               summary
               endorsements
               totalDownloads
+              tileImage { thumbnailUrl url }
               user { name }
             }
           }
@@ -483,6 +484,8 @@ class NexusModsProvider(ModProvider):
                 "endorsements": int(c.get("endorsements") or 0),
                 "total_downloads": int(c.get("totalDownloads") or 0),
                 "author": str((c.get("user") or {}).get("name") or "Unknown"),
+                "thumbnail_url": (c.get("tileImage") or {}).get("thumbnailUrl")
+                or (c.get("tileImage") or {}).get("url"),
                 "web_url": f"https://www.nexusmods.com/games/{domain_name}/collections/{c.get('slug')}",
             }
             for c in cols

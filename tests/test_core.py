@@ -12,6 +12,7 @@ from deckmod.db import DeckModDB
 from deckmod.deployer import HardlinkDeployer, resolve_same_partition_staging
 from deckmod.fomod import apply_fomod_choices, find_fomod_config_xml, parse_fomod
 from deckmod.games.registry import BUILTIN_GAMES
+from deckmod.http_ssl import fetch_nexus_image_data_uri
 from deckmod.nxm_ipc import parse_nxm_uri
 from deckmod.proton import build_proton_launch_options, detect_installed_games, normalize_game_title
 from deckmod.providers.nexus import clean_nexus_description
@@ -226,6 +227,12 @@ class DeckModCoreTests(unittest.TestCase):
             self.assertFalse((mods_root / "unlimited_saving_ii").exists())
             self.assertFalse((mods_root / "rich_merchants").exists())
             self.assertFalse((mods_root / "bow_reticle").exists())
+
+    def test_thumbnail_proxy_domain_allowlist(self) -> None:
+        # Must reject non-HTTPS and non-Nexus domains
+        self.assertIsNone(fetch_nexus_image_data_uri("http://staticdelivery.nexusmods.com/a.png"))
+        self.assertIsNone(fetch_nexus_image_data_uri("https://evil.example.com/a.png"))
+        self.assertIsNone(fetch_nexus_image_data_uri(""))
 
 
 if __name__ == "__main__":

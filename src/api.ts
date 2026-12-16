@@ -146,6 +146,7 @@ export interface NexusCollectionSearchItem {
   endorsements: number;
   total_downloads: number;
   author: string;
+  thumbnail_url?: string | null;
   web_url?: string;
 }
 
@@ -232,6 +233,11 @@ export const apiSearchNexusCollections = callable<
   [domain_name: string, query_text?: string, count?: number],
   NexusCollectionSearchItem[]
 >("search_nexus_collections");
+
+export const apiGetNexusThumbnailDataUri = callable<
+  [image_url: string],
+  string | null
+>("get_nexus_thumbnail_data_uri");
 
 export const apiGetDownloadQueue = callable<
   [app_id?: number],

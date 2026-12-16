@@ -39,6 +39,7 @@ import {
   applySteamLaunchOptions,
 } from "../api";
 import { FomodWizardModal } from "../components/FomodWizardModal";
+import { NexusThumbnail } from "../components/NexusThumbnail";
 
 function formatCompactCount(num: number): string {
   if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1)}M`;
@@ -413,6 +414,7 @@ export const FullscreenManager: FC = () => {
                                   gap: "14px",
                                 }}
                               >
+                                <NexusThumbnail url={mod.thumbnail_url} alt={mod.name} />
                                 <div style={{ flex: 1, minWidth: 0 }}>
                                   <div style={{ fontSize: "16px", fontWeight: 700, color: "#fff" }}>
                                     {mod.name}{" "}
@@ -589,7 +591,7 @@ export const FullscreenManager: FC = () => {
                               display: "flex",
                               justifyContent: "space-between",
                               alignItems: "center",
-                              gap: "12px",
+                              gap: "14px",
                               background: "#16202d",
                               borderRadius: "10px",
                               padding: "14px",
@@ -597,6 +599,12 @@ export const FullscreenManager: FC = () => {
                               border: "1px solid rgba(255, 255, 255, 0.06)",
                             }}
                           >
+                            <NexusThumbnail
+                              url={col.thumbnail_url}
+                              alt={col.name}
+                              width={112}
+                              height={76}
+                            />
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <div style={{ fontSize: "15px", fontWeight: 700 }}>{col.name}</div>
                               <div style={{ fontSize: "12px", color: "#8f98a0", margin: "2px 0 4px 0" }}>
