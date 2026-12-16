@@ -84,6 +84,7 @@ def detect_installed_games(
                         ),
                         "compatdata_path": str(compatdata) if compatdata.exists() else None,
                         "storage_medium": storage_medium,
+                        "profile_type": "verified",
                     }
                 )
 
@@ -128,6 +129,7 @@ def detect_installed_games(
                         "mod_target_path": str(install_dir),
                         "compatdata_path": str(compatdata) if compatdata.exists() else None,
                         "storage_medium": storage_medium,
+                        "profile_type": "auto",
                     }
                 )
 

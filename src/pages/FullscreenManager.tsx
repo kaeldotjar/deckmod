@@ -2,6 +2,7 @@ import {
   ButtonItem,
   DialogButton,
   DropdownItem,
+  Field,
   Focusable,
   Navigation,
   PanelSection,
@@ -279,20 +280,24 @@ export const FullscreenManager: FC = () => {
       )}
 
       {games.length > 0 && (
-        <div style={{ marginBottom: "8px" }}>
-          <DropdownItem
-            label="Active Game"
-            rgOptions={games.map((g) => ({
-              label: `${g.name} [${g.storage_medium.toUpperCase()}]`,
-              data: g.app_id,
-            }))}
-            selectedOption={selectedGame?.app_id ?? games[0].app_id}
-            onChange={(opt) => {
-              const nextId = Number(opt.data);
-              void reloadAll(nextId);
-            }}
-          />
-        </div>
+        <PanelSection>
+          <PanelSectionRow>
+            <DropdownItem
+              label="Active Game"
+              rgOptions={games.map((g) => ({
+                label: `${g.name} [${g.storage_medium.toUpperCase()}${
+                  g.profile_type === "auto" ? " • Auto" : ""
+                }]`,
+                data: g.app_id,
+              }))}
+              selectedOption={selectedGame?.app_id ?? games[0].app_id}
+              onChange={(opt) => {
+                const nextId = Number(opt.data);
+                void reloadAll(nextId);
+              }}
+            />
+          </PanelSectionRow>
+        </PanelSection>
       )}
 
       <Tabs
@@ -383,134 +388,142 @@ export const FullscreenManager: FC = () => {
 
                       return (
                         <PanelSectionRow key={mod.mod_id}>
-                          <div
-                            style={{
-                              background: "#16202d",
-                              borderRadius: "12px",
-                              padding: "14px",
-                              width: "100%",
-                              marginBottom: "6px",
-                              border: isExpanded
-                                ? "1px solid #1a9fff"
-                                : "1px solid transparent",
-                            }}
+                          <Field
+                            childrenLayout="below"
+                            childrenContainerWidth="max"
+                            bottomSeparator="none"
                           >
-                            <Focusable
+                            <div
                               style={{
-                                display: "flex",
-                                justifyContent: "space-between",
-                                alignItems: "center",
-                                gap: "14px",
+                                boxSizing: "border-box",
+                                background: "#16202d",
+                                borderRadius: "10px",
+                                padding: "14px",
+                                width: "100%",
+                                border: isExpanded
+                                  ? "1px solid #1a9fff"
+                                  : "1px solid rgba(255, 255, 255, 0.06)",
                               }}
                             >
-                              <div style={{ flex: 1 }}>
-                                <div style={{ fontSize: "16px", fontWeight: 700, color: "#fff" }}>
-                                  {mod.name}{" "}
-                                  <span style={{ fontSize: "12px", color: "#66c0f4" }}>
-                                    v{mod.version}
-                                  </span>
-                                </div>
-                                <div
-                                  style={{
-                                    fontSize: "12px",
-                                    color: "#8f98a0",
-                                    margin: "3px 0 6px 0",
-                                  }}
-                                >
-                                  by {mod.author} &bull; {formatCompactCount(mod.endorsements)}{" "}
-                                  endorsements &bull; {formatCompactCount(mod.downloads)} downloads
-                                </div>
-                                {mod.summary && (
-                                  <div
-                                    style={{
-                                      fontSize: "13px",
-                                      color: "#c7d5e0",
-                                      lineHeight: 1.35,
-                                    }}
-                                  >
-                                    {mod.summary}
-                                  </div>
-                                )}
-                              </div>
-
-                              <div style={{ display: "flex", gap: "8px", flexShrink: 0 }}>
-                                <DialogButton
-                                  style={{ width: "120px", minWidth: "120px" }}
-                                  onClick={() =>
-                                    Navigation.NavigateToExternalWeb(
-                                      mod.web_url ||
-                                        `https://www.nexusmods.com/${selectedGame.nexus_domain}/mods/${mod.mod_id}`
-                                    )
-                                  }
-                                >
-                                  Web Page
-                                </DialogButton>
-                                <DialogButton
-                                  style={{ width: "135px", minWidth: "135px" }}
-                                  onClick={() => void handleToggleModFiles(mod)}
-                                >
-                                  {isExpanded ? "Hide Files" : "Select File"}
-                                </DialogButton>
-                              </div>
-                            </Focusable>
-
-                            {isExpanded && (
-                              <div
+                              <Focusable
                                 style={{
-                                  marginTop: "12px",
-                                  paddingTop: "10px",
-                                  borderTop: "1px solid #2a475e",
+                                  display: "flex",
+                                  justifyContent: "space-between",
+                                  alignItems: "center",
+                                  gap: "14px",
                                 }}
                               >
-                                {isLoadingFiles ? (
-                                  <div style={{ fontSize: "13px", color: "#66c0f4" }}>
-                                    Fetching downloadable files from Nexus...
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  <div style={{ fontSize: "16px", fontWeight: 700, color: "#fff" }}>
+                                    {mod.name}{" "}
+                                    <span style={{ fontSize: "12px", color: "#66c0f4" }}>
+                                      v{mod.version}
+                                    </span>
                                   </div>
-                                ) : files.length === 0 ? (
-                                  <div style={{ fontSize: "13px", color: "#8f98a0" }}>
-                                    No active files found for this mod.
+                                  <div
+                                    style={{
+                                      fontSize: "12px",
+                                      color: "#8f98a0",
+                                      margin: "3px 0 6px 0",
+                                    }}
+                                  >
+                                    by {mod.author} &bull; {formatCompactCount(mod.endorsements)}{" "}
+                                    endorsements &bull; {formatCompactCount(mod.downloads)} downloads
                                   </div>
-                                ) : (
-                                  files.slice(0, 6).map((f) => (
-                                    <Focusable
-                                      key={f.file_id}
+                                  {mod.summary && (
+                                    <div
                                       style={{
-                                        display: "flex",
-                                        justifyContent: "space-between",
-                                        alignItems: "center",
-                                        gap: "12px",
-                                        background: "#0e141b",
-                                        borderRadius: "8px",
-                                        padding: "10px 12px",
-                                        marginBottom: "8px",
+                                        fontSize: "13px",
+                                        color: "#c7d5e0",
+                                        lineHeight: 1.35,
                                       }}
                                     >
-                                      <div style={{ flex: 1 }}>
-                                        <div style={{ fontSize: "14px", fontWeight: 600 }}>
-                                          [{f.category_name}] {f.name} (v{f.version})
-                                        </div>
-                                        <div style={{ fontSize: "12px", color: "#8f98a0" }}>
-                                          {formatFileSizeKb(f.size_kb)}
-                                          {f.description ? ` • ${f.description.slice(0, 80)}` : ""}
-                                        </div>
-                                      </div>
-                                      <DialogButton
+                                      {mod.summary}
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div style={{ display: "flex", gap: "8px", flexShrink: 0 }}>
+                                  <DialogButton
+                                    style={{ width: "120px", minWidth: "120px" }}
+                                    onClick={() =>
+                                      Navigation.NavigateToExternalWeb(
+                                        mod.web_url ||
+                                          `https://www.nexusmods.com/${selectedGame.nexus_domain}/mods/${mod.mod_id}`
+                                      )
+                                    }
+                                  >
+                                    Web Page
+                                  </DialogButton>
+                                  <DialogButton
+                                    style={{ width: "135px", minWidth: "135px" }}
+                                    onClick={() => void handleToggleModFiles(mod)}
+                                  >
+                                    {isExpanded ? "Hide Files" : "Select File"}
+                                  </DialogButton>
+                                </div>
+                              </Focusable>
+
+                              {isExpanded && (
+                                <div
+                                  style={{
+                                    marginTop: "12px",
+                                    paddingTop: "10px",
+                                    borderTop: "1px solid #2a475e",
+                                  }}
+                                >
+                                  {isLoadingFiles ? (
+                                    <div style={{ fontSize: "13px", color: "#66c0f4" }}>
+                                      Fetching downloadable files from Nexus...
+                                    </div>
+                                  ) : files.length === 0 ? (
+                                    <div style={{ fontSize: "13px", color: "#8f98a0" }}>
+                                      No active files found for this mod.
+                                    </div>
+                                  ) : (
+                                    files.slice(0, 6).map((f) => (
+                                      <Focusable
+                                        key={f.file_id}
                                         style={{
-                                          width: "180px",
-                                          minWidth: "180px",
-                                          background: "#1a9fff",
-                                          color: "#fff",
+                                          boxSizing: "border-box",
+                                          display: "flex",
+                                          justifyContent: "space-between",
+                                          alignItems: "center",
+                                          gap: "12px",
+                                          background: "#0e141b",
+                                          borderRadius: "8px",
+                                          padding: "10px 12px",
+                                          marginBottom: "8px",
+                                          width: "100%",
                                         }}
-                                        onClick={() => void handleDownloadModFile(mod, f)}
                                       >
-                                        Slow Download
-                                      </DialogButton>
-                                    </Focusable>
-                                  ))
-                                )}
-                              </div>
-                            )}
-                          </div>
+                                        <div style={{ flex: 1, minWidth: 0 }}>
+                                          <div style={{ fontSize: "14px", fontWeight: 600 }}>
+                                            [{f.category_name}] {f.name} (v{f.version})
+                                          </div>
+                                          <div style={{ fontSize: "12px", color: "#8f98a0" }}>
+                                            {formatFileSizeKb(f.size_kb)}
+                                            {f.description ? ` • ${f.description.slice(0, 80)}` : ""}
+                                          </div>
+                                        </div>
+                                        <DialogButton
+                                          style={{
+                                            width: "180px",
+                                            minWidth: "180px",
+                                            background: "#1a9fff",
+                                            color: "#fff",
+                                          }}
+                                          onClick={() => void handleDownloadModFile(mod, f)}
+                                        >
+                                          Slow Download
+                                        </DialogButton>
+                                      </Focusable>
+                                    ))
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          </Field>
                         </PanelSectionRow>
                       );
                     })}
@@ -565,69 +578,77 @@ export const FullscreenManager: FC = () => {
 
                     {collectionsList.map((col) => (
                       <PanelSectionRow key={col.slug}>
-                        <Focusable
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            gap: "12px",
-                            background: "#16202d",
-                            borderRadius: "10px",
-                            padding: "12px",
-                            width: "100%",
-                          }}
+                        <Field
+                          childrenLayout="below"
+                          childrenContainerWidth="max"
+                          bottomSeparator="none"
                         >
-                          <div style={{ flex: 1 }}>
-                            <div style={{ fontSize: "15px", fontWeight: 700 }}>{col.name}</div>
-                            <div style={{ fontSize: "12px", color: "#8f98a0", margin: "2px 0 4px 0" }}>
-                              by {col.author} &bull; {formatCompactCount(col.endorsements)}{" "}
-                              endorsements &bull; slug: {col.slug}
-                            </div>
-                            {col.summary && (
-                              <div style={{ fontSize: "12px", color: "#c7d5e0" }}>
-                                {col.summary.slice(0, 140)}
+                          <Focusable
+                            style={{
+                              boxSizing: "border-box",
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              gap: "12px",
+                              background: "#16202d",
+                              borderRadius: "10px",
+                              padding: "14px",
+                              width: "100%",
+                              border: "1px solid rgba(255, 255, 255, 0.06)",
+                            }}
+                          >
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div style={{ fontSize: "15px", fontWeight: 700 }}>{col.name}</div>
+                              <div style={{ fontSize: "12px", color: "#8f98a0", margin: "2px 0 4px 0" }}>
+                                by {col.author} &bull; {formatCompactCount(col.endorsements)}{" "}
+                                endorsements &bull; slug: {col.slug}
                               </div>
-                            )}
-                          </div>
-                          <div style={{ display: "flex", gap: "8px", flexShrink: 0 }}>
-                            <DialogButton
-                              style={{ width: "120px", minWidth: "120px" }}
-                              onClick={() =>
-                                Navigation.NavigateToExternalWeb(
-                                  col.web_url ||
-                                    `https://www.nexusmods.com/games/${selectedGame.nexus_domain}/collections/${col.slug}`
-                                )
-                              }
-                            >
-                              Web Page
-                            </DialogButton>
-                            <DialogButton
-                              style={{ width: "160px", minWidth: "160px" }}
-                              onClick={() => {
-                                void apiEnqueueCollection(
-                                  selectedGame.app_id,
-                                  selectedGame.nexus_domain,
-                                  col.slug
-                                )
-                                  .then((res) => {
-                                    toaster.toast({
-                                      title: "DeckMod: Collection Queued",
-                                      body: `${res.queued_count} mod(s) added to pausable queue.`,
+                              {col.summary && (
+                                <div style={{ fontSize: "12px", color: "#c7d5e0" }}>
+                                  {col.summary.slice(0, 140)}
+                                </div>
+                              )}
+                            </div>
+                            <div style={{ display: "flex", gap: "8px", flexShrink: 0 }}>
+                              <DialogButton
+                                style={{ width: "120px", minWidth: "120px" }}
+                                onClick={() =>
+                                  Navigation.NavigateToExternalWeb(
+                                    col.web_url ||
+                                      `https://www.nexusmods.com/games/${selectedGame.nexus_domain}/collections/${col.slug}`
+                                  )
+                                }
+                              >
+                                Web Page
+                              </DialogButton>
+                              <DialogButton
+                                style={{ width: "160px", minWidth: "160px" }}
+                                onClick={() => {
+                                  void apiEnqueueCollection(
+                                    selectedGame.app_id,
+                                    selectedGame.nexus_domain,
+                                    col.slug
+                                  )
+                                    .then((res) => {
+                                      toaster.toast({
+                                        title: "DeckMod: Collection Queued",
+                                        body: `${res.queued_count} mod(s) added to pausable queue.`,
+                                      });
+                                      return reloadAll(selectedGame.app_id);
+                                    })
+                                    .catch((err) => {
+                                      toaster.toast({
+                                        title: "DeckMod: Collection Error",
+                                        body: formatError(err),
+                                      });
                                     });
-                                    return reloadAll(selectedGame.app_id);
-                                  })
-                                  .catch((err) => {
-                                    toaster.toast({
-                                      title: "DeckMod: Collection Error",
-                                      body: formatError(err),
-                                    });
-                                  });
-                              }}
-                            >
-                              Queue Collection
-                            </DialogButton>
-                          </div>
-                        </Focusable>
+                                }}
+                              >
+                                Queue Collection
+                              </DialogButton>
+                            </div>
+                          </Focusable>
+                        </Field>
                       </PanelSectionRow>
                     ))}
 
@@ -746,19 +767,26 @@ export const FullscreenManager: FC = () => {
               <PanelSection title={`Nexus Mods Status: ${userLabel}`}>
                 {qrError && (
                   <PanelSectionRow>
-                    <div
-                      style={{
-                        background: "rgba(220, 53, 69, 0.2)",
-                        border: "1px solid #dc3545",
-                        color: "#ff9aa2",
-                        borderRadius: "10px",
-                        padding: "10px 14px",
-                        fontSize: "13px",
-                        width: "100%",
-                      }}
+                    <Field
+                      childrenLayout="below"
+                      childrenContainerWidth="max"
+                      bottomSeparator="none"
                     >
-                      {qrError}
-                    </div>
+                      <div
+                        style={{
+                          boxSizing: "border-box",
+                          background: "rgba(220, 53, 69, 0.2)",
+                          border: "1px solid #dc3545",
+                          color: "#ff9aa2",
+                          borderRadius: "10px",
+                          padding: "10px 14px",
+                          fontSize: "13px",
+                          width: "100%",
+                        }}
+                      >
+                        {qrError}
+                      </div>
+                    </Field>
                   </PanelSectionRow>
                 )}
 
@@ -779,17 +807,23 @@ export const FullscreenManager: FC = () => {
                   </PanelSectionRow>
                 ) : (
                   <PanelSectionRow>
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "24px",
-                        background: "#16202d",
-                        borderRadius: "12px",
-                        padding: "16px",
-                        width: "100%",
-                      }}
+                    <Field
+                      childrenLayout="below"
+                      childrenContainerWidth="max"
+                      bottomSeparator="none"
                     >
+                      <div
+                        style={{
+                          boxSizing: "border-box",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "24px",
+                          background: "#16202d",
+                          borderRadius: "12px",
+                          padding: "16px",
+                          width: "100%",
+                        }}
+                      >
                       <svg
                         viewBox={`0 0 ${qrSession.qr_viewbox_size || 37} ${
                           qrSession.qr_viewbox_size || 37
@@ -855,6 +889,7 @@ export const FullscreenManager: FC = () => {
                         </DialogButton>
                       </div>
                     </div>
+                    </Field>
                   </PanelSectionRow>
                 )}
 

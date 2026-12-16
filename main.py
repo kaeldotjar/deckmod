@@ -153,11 +153,22 @@ class Plugin:
         registry = load_game_registry(Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "games")
         if app_id in registry:
             return registry[app_id]
+
+        # Common Proton DLL proxy loaders (BepInEx, MelonLoader, UE4SS, REFramework, ReShade)
+        common_proton_dlls = {
+            "winhttp": "n,b",
+            "version": "n,b",
+            "dinput8": "n,b",
+            "dxgi": "n,b",
+            "dwmapi": "n,b",
+            "xinput1_3": "n,b",
+        }
         return GameDefinition(
             app_id=app_id,
             nexus_domain=str(game_row["nexus_domain"]),
             name=str(game_row["name"]),
             steam_folder_name=Path(str(game_row["install_path"])).name,
+            known_dll_overrides=common_proton_dlls,
         )
 
     async def scan_games(self) -> list[dict[str, Any]]:

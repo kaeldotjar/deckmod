@@ -10,6 +10,7 @@ export interface DetectedGame {
   staging_path: string;
   storage_medium: "ssd" | "microsd";
   vanilla_mode: boolean;
+  profile_type?: "verified" | "auto";
 }
 
 export interface InstalledMod {

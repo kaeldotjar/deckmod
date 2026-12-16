@@ -37,10 +37,10 @@ Out-of-the-box declarative profiles (extensible via JSON in `~/.config/deckmod/g
 
 ## Installation on Steam Deck
 
-1. Download or build `DeckMod-v0.2.2.zip`.
+1. Download or build `DeckMod-v0.2.3.zip`.
 2. On your Steam Deck in **Gaming Mode**, press the **`...`** button and open **Decky Loader Settings** (gear icon).
 3. Go to **General** -> enable **Developer Mode**.
-4. Open the **Developer** tab -> select **Install Plugin from ZIP** and choose `DeckMod-v0.2.2.zip`.
+4. Open the **Developer** tab -> select **Install Plugin from ZIP** and choose `DeckMod-v0.2.3.zip`.
 
 ## Building from Source
 
@@ -56,7 +56,7 @@ npm run build
 python scripts/package_decky_zip.py --download-7zz
 ```
 
-The installable archive will be generated at `out/DeckMod-v0.2.2.zip`.
+The installable archive will be generated at `out/DeckMod-v0.2.3.zip`.
 
 ## Project Structure
 
