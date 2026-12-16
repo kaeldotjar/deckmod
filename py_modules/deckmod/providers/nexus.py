@@ -24,6 +24,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from ..http_ssl import get_ssl_context
 from ..nxm_ipc import ParsedNxmUri
 from .base import ModProvider, QueuedModItem
 
@@ -62,7 +63,7 @@ query CollectionRevisionMods($domainName: String!, $slug: String!, $revision: In
 class NexusModsProvider(ModProvider):
     provider_id = "nexus"
 
-    def __init__(self, api_key: str, app_name: str = "DeckMod", app_version: str = "0.1.3") -> None:
+    def __init__(self, api_key: str, app_name: str = "DeckMod", app_version: str = "0.1.4") -> None:
         self.api_key = api_key
         self.app_name = app_name
         self.app_version = app_version
@@ -95,7 +96,7 @@ class NexusModsProvider(ModProvider):
             headers=self._headers(),
             method="GET",
         )
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urllib.request.urlopen(req, timeout=15, context=get_ssl_context()) as resp:
             data = json.loads(resp.read().decode("utf-8"))
             return {
                 "user_id": data.get("user_id"),
@@ -117,7 +118,7 @@ class NexusModsProvider(ModProvider):
             url += f"?key={nxm.key}&expires={nxm.expires}"
 
         req = urllib.request.Request(url, headers=self._headers(), method="GET")
-        with urllib.request.urlopen(req, timeout=20) as resp:
+        with urllib.request.urlopen(req, timeout=20, context=get_ssl_context()) as resp:
             links = json.loads(resp.read().decode("utf-8"))
             if not links:
                 raise RuntimeError("No CDN download server returned by Nexus API.")
@@ -151,7 +152,7 @@ class NexusModsProvider(ModProvider):
             headers=self._headers(json_body=True),
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=25) as resp:
+        with urllib.request.urlopen(req, timeout=25, context=get_ssl_context()) as resp:
             body = json.loads(resp.read().decode("utf-8"))
 
         rev_data = (body.get("data") or {}).get("collectionRevision")

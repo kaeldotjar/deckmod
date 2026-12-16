@@ -12,7 +12,6 @@ import json
 import mimetypes
 import shutil
 import sys
-import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +50,7 @@ from deckmod.db import DeckModDB
 from deckmod.deployer import HardlinkDeployer, resolve_same_partition_staging
 from deckmod.fomod import apply_fomod_choices, find_fomod_config_xml, parse_fomod
 from deckmod.games.registry import load_game_registry
+from deckmod.http_ssl import download_https_file
 from deckmod.loot_sorter import sort_plugins_for_game
 from deckmod.nxm_ipc import NxmSocketServer, ParsedNxmUri, register_steamos_nxm_handler
 from deckmod.proton import build_proton_launch_options, detect_installed_games
@@ -253,7 +253,7 @@ class Plugin:
             dl_dir.mkdir(parents=True, exist_ok=True)
             archive_file = dl_dir / f"{nxm.mod_id}_{nxm.file_id}.7z"
 
-            await asyncio.to_thread(urllib.request.urlretrieve, cdn_url, str(archive_file))
+            await asyncio.to_thread(download_https_file, cdn_url, archive_file)
 
             raw_extract_dir = staging_base / f"mod_{nxm.mod_id}_{nxm.file_id}"
             economy_mode = self.db.get_setting("economy_delete_archives", "true") == "true"
