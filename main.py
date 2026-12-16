@@ -49,7 +49,7 @@ from dataclasses import asdict
 from deckmod.db import DeckModDB
 from deckmod.deployer import HardlinkDeployer, resolve_same_partition_staging
 from deckmod.fomod import apply_fomod_choices, find_fomod_config_xml, parse_fomod
-from deckmod.games.registry import load_game_registry
+from deckmod.games.registry import GameDefinition, load_game_registry
 from deckmod.http_ssl import download_https_file
 from deckmod.loot_sorter import sort_plugins_for_game
 from deckmod.nxm_ipc import NxmSocketServer, ParsedNxmUri, register_steamos_nxm_handler
@@ -149,10 +149,38 @@ class Plugin:
 
     # -------------------- Game Detection (SSD + MicroSD) --------------------
 
+    def _resolve_game_def(self, app_id: int, game_row: dict[str, Any]) -> GameDefinition:
+        registry = load_game_registry(Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "games")
+        if app_id in registry:
+            return registry[app_id]
+        return GameDefinition(
+            app_id=app_id,
+            nexus_domain=str(game_row["nexus_domain"]),
+            name=str(game_row["name"]),
+            steam_folder_name=Path(str(game_row["install_path"])).name,
+        )
+
     async def scan_games(self) -> list[dict[str, Any]]:
         Plugin._ensure_state(self)
         registry = load_game_registry(Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "games")
-        found = detect_installed_games(registry)
+
+        title_map: dict[str, str] = {}
+        cached_map_raw = self.db.get_setting("nexus_games_title_map_json", "")
+        if cached_map_raw:
+            try:
+                title_map = json.loads(cached_map_raw)
+            except json.JSONDecodeError:
+                title_map = {}
+        elif self.db.get_setting("nexus_api_key"):
+            try:
+                provider = NexusModsProvider(self.db.get_setting("nexus_api_key"))
+                title_map = await asyncio.to_thread(provider.fetch_games_title_map)
+                if title_map:
+                    self.db.set_setting("nexus_games_title_map_json", json.dumps(title_map))
+            except Exception as exc:  # noqa: BLE001
+                decky.logger.error(f"Non-fatal warning fetching Nexus games list: {exc}")
+
+        found = detect_installed_games(registry, nexus_title_to_domain=title_map or None)
         for g in found:
             install_path = Path(str(g["install_path"]))
             staging_path = resolve_same_partition_staging(install_path, int(g["app_id"]))
@@ -168,6 +196,38 @@ class Plugin:
             g["vanilla_mode"] = bool(db_game.get("vanilla_mode", 0))
             g["staging_path"] = str(staging_path)
         return found
+
+    # -------------------- In-Plugin Mod & Collection Search --------------------
+
+    async def search_nexus_mods(
+        self,
+        domain_name: str,
+        query_text: str = "",
+        sort_by: str = "endorsements",
+        count: int = 15,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        Plugin._ensure_state(self)
+        provider = NexusModsProvider(self.db.get_setting("nexus_api_key"))
+        return await asyncio.to_thread(
+            provider.search_mods, domain_name, query_text, sort_by, count, offset
+        )
+
+    async def get_nexus_mod_files(
+        self, domain_name: str, mod_id: int
+    ) -> list[dict[str, Any]]:
+        Plugin._ensure_state(self)
+        provider = NexusModsProvider(self.db.get_setting("nexus_api_key"))
+        return await asyncio.to_thread(provider.list_mod_files, domain_name, mod_id)
+
+    async def search_nexus_collections(
+        self, domain_name: str, query_text: str = "", count: int = 10
+    ) -> list[dict[str, Any]]:
+        Plugin._ensure_state(self)
+        provider = NexusModsProvider(self.db.get_setting("nexus_api_key"))
+        return await asyncio.to_thread(
+            provider.search_collections, domain_name, query_text, count
+        )
 
     # -------------------- Free Queue & Nexus Collections --------------------
 
@@ -239,11 +299,21 @@ class Plugin:
                 await decky.emit("queue_updated", {"queue_id": queue_id, "status": "downloading"})
 
             cdn_url = await asyncio.to_thread(provider.resolve_download_url_from_nxm, nxm)
-            registry = load_game_registry()
-            app_id = int(matched["app_id"]) if matched else next(
-                (g.app_id for g in registry.values() if g.nexus_domain == nxm.nexus_domain),
-                0,
-            )
+            registry = load_game_registry(Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "games")
+            if matched:
+                app_id = int(matched["app_id"])
+            else:
+                # Match against any game already detected in SQLite or built-in registry
+                app_id = next(
+                    (g.app_id for g in registry.values() if g.nexus_domain == nxm.nexus_domain),
+                    0,
+                )
+                if app_id == 0:
+                    all_scanned = await Plugin.scan_games(self)
+                    app_id = next(
+                        (int(g["app_id"]) for g in all_scanned if g["nexus_domain"] == nxm.nexus_domain),
+                        0,
+                    )
             game_row = self.db.get_game(app_id)
             if not game_row:
                 raise RuntimeError(f"Game for domain '{nxm.nexus_domain}' is not configured.")
@@ -348,8 +418,7 @@ class Plugin:
         if not game_row:
             raise RuntimeError("Game not found in database.")
 
-        registry = load_game_registry()
-        game_def = registry[app_id]
+        game_def = Plugin._resolve_game_def(self, app_id, game_row)
         install_path = Path(game_row["install_path"])
         target_root = (
             install_path / game_def.mod_root_relpath
@@ -380,8 +449,7 @@ class Plugin:
         if not game_row:
             raise RuntimeError("Game not found.")
 
-        registry = load_game_registry()
-        game_def = registry[app_id]
+        game_def = Plugin._resolve_game_def(self, app_id, game_row)
         install_path = Path(game_row["install_path"])
         target_root = (
             install_path / game_def.mod_root_relpath
@@ -495,8 +563,7 @@ class Plugin:
         if not game_row:
             raise RuntimeError("Game is not configured.")
 
-        registry = load_game_registry()
-        game_def = registry[app_id]
+        game_def = Plugin._resolve_game_def(self, app_id, game_row)
         if not game_def.uses_bethesda_load_order:
             return {"supported": False, "sorted_plugins": [], "missing_masters": {}}
 

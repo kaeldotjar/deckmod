@@ -13,7 +13,7 @@ from deckmod.deployer import HardlinkDeployer, resolve_same_partition_staging
 from deckmod.fomod import apply_fomod_choices, find_fomod_config_xml, parse_fomod
 from deckmod.games.registry import BUILTIN_GAMES
 from deckmod.nxm_ipc import parse_nxm_uri
-from deckmod.proton import build_proton_launch_options
+from deckmod.proton import build_proton_launch_options, detect_installed_games, normalize_game_title
 
 
 class DeckModCoreTests(unittest.TestCase):
@@ -128,6 +128,21 @@ class DeckModCoreTests(unittest.TestCase):
             self.assertEqual(copied, 2)
             self.assertTrue((out_dir / "main.esp").exists())
             self.assertTrue((out_dir / "textures" / "tex.dds").exists())
+
+    def test_auto_discover_steam_games_from_appmanifest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            steam_root = Path(tmp) / "Steam"
+            steamapps = steam_root / "steamapps"
+            (steamapps / "common" / "Dragon's Dogma 2").mkdir(parents=True)
+            (steamapps / "appmanifest_2054970.acf").write_text(
+                '"AppState"\n{\n  "appid" "2054970"\n  "name" "Dragon\'s Dogma 2"\n  "installdir" "Dragon\'s Dogma 2"\n}\n',
+                encoding="utf-8",
+            )
+            title_map = {normalize_game_title("Dragon's Dogma 2"): "dragonsdogma2"}
+            found = detect_installed_games(BUILTIN_GAMES, steam_root=steam_root, nexus_title_to_domain=title_map)
+            self.assertEqual(len(found), 1)
+            self.assertEqual(found[0]["app_id"], 2054970)
+            self.assertEqual(found[0]["nexus_domain"], "dragonsdogma2")
 
 
 if __name__ == "__main__":

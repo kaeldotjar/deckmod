@@ -96,6 +96,42 @@ export interface LootSortResult {
   plugins_txt_path?: string | null;
 }
 
+export interface NexusModSearchItem {
+  mod_id: number;
+  name: string;
+  summary: string;
+  version: string;
+  author: string;
+  downloads: number;
+  endorsements: number;
+  thumbnail_url: string | null;
+}
+
+export interface NexusModSearchResult {
+  total_count: number;
+  items: NexusModSearchItem[];
+}
+
+export interface NexusModFileItem {
+  file_id: number;
+  name: string;
+  version: string;
+  category_name: string;
+  is_primary: boolean;
+  size_kb: number;
+  description: string;
+  web_download_url: string;
+}
+
+export interface NexusCollectionSearchItem {
+  slug: string;
+  name: string;
+  summary: string;
+  endorsements: number;
+  total_downloads: number;
+  author: string;
+}
+
 export const FULLSCREEN_ROUTE = "/deckmod-manager";
 
 export const apiStartQrPairing = callable<[], QrPairingSession>("start_qr_pairing");
@@ -154,6 +190,26 @@ export const apiEnqueueCollection = callable<
   [app_id: number, domain_name: string, collection_slug: string],
   { queued_count: number; collection_slug: string }
 >("enqueue_collection");
+
+export const apiEnqueueSingleMod = callable<
+  [app_id: number, domain_name: string, mod_id: number, file_id: number, mod_name: string],
+  { queue_id: number; web_download_url: string }
+>("enqueue_single_mod");
+
+export const apiSearchNexusMods = callable<
+  [domain_name: string, query_text?: string, sort_by?: string, count?: number, offset?: number],
+  NexusModSearchResult
+>("search_nexus_mods");
+
+export const apiGetNexusModFiles = callable<
+  [domain_name: string, mod_id: number],
+  NexusModFileItem[]
+>("get_nexus_mod_files");
+
+export const apiSearchNexusCollections = callable<
+  [domain_name: string, query_text?: string, count?: number],
+  NexusCollectionSearchItem[]
+>("search_nexus_collections");
 
 export const apiGetDownloadQueue = callable<
   [app_id?: number],

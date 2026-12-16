@@ -1,6 +1,6 @@
 {
   "name": "deckmod",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "description": "Native mod manager for SteamOS Gaming Mode (Decky Loader) with full Free Nexus Mods account support",
   "type": "module",
   "main": "dist/index.js",

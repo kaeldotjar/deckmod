@@ -26,6 +26,7 @@ from typing import Any
 
 from ..http_ssl import get_ssl_context
 from ..nxm_ipc import ParsedNxmUri
+from ..proton import normalize_game_title
 from .base import ModProvider, QueuedModItem
 
 
@@ -63,19 +64,20 @@ query CollectionRevisionMods($domainName: String!, $slug: String!, $revision: In
 class NexusModsProvider(ModProvider):
     provider_id = "nexus"
 
-    def __init__(self, api_key: str, app_name: str = "DeckMod", app_version: str = "0.1.4") -> None:
+    def __init__(self, api_key: str, app_name: str = "DeckMod", app_version: str = "0.2.0") -> None:
         self.api_key = api_key
         self.app_name = app_name
         self.app_version = app_version
 
     def _headers(self, json_body: bool = False) -> dict[str, str]:
         headers = {
-            "apikey": self.api_key,
             "Application-Name": self.app_name,
             "Application-Version": self.app_version,
             "Accept": "application/json",
             "User-Agent": f"{self.app_name}/{self.app_version} (SteamOS; DeckyLoader)",
         }
+        if self.api_key:
+            headers["apikey"] = self.api_key
         if json_body:
             headers["Content-Type"] = "application/json"
         return headers
@@ -183,6 +185,220 @@ class NexusModsProvider(ModProvider):
                 )
             )
         return items
+
+    def fetch_games_title_map(self) -> dict[str, str]:
+        """Fetches Nexus Mods' game directory and maps normalized game titles -> domain_name."""
+        if not self.api_key:
+            return {}
+        req = urllib.request.Request(
+            f"{NEXUS_REST_V1}/games.json?include_unapproved=false",
+            headers=self._headers(),
+            method="GET",
+        )
+        with urllib.request.urlopen(req, timeout=20, context=get_ssl_context()) as resp:
+            games = json.loads(resp.read().decode("utf-8"))
+
+        mapping: dict[str, str] = {}
+        for g in games or []:
+            name = str(g.get("name") or "")
+            domain = str(g.get("domain_name") or "")
+            if name and domain:
+                mapping[normalize_game_title(name)] = domain
+        return mapping
+
+    def search_mods(
+        self,
+        domain_name: str,
+        query_text: str = "",
+        sort_by: str = "endorsements",
+        count: int = 15,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """
+        Searches or browses Nexus Mods directly via GraphQL v2 (works with Free accounts
+        and even anonymously).
+        """
+        clean_q = query_text.strip()
+        filter_obj: dict[str, Any] = {
+            "gameDomainName": [{"value": domain_name, "op": "EQUALS"}],
+        }
+        if clean_q:
+            if clean_q.isdigit():
+                filter_obj["modId"] = [{"value": clean_q, "op": "EQUALS"}]
+            else:
+                filter_obj["name"] = [{"value": clean_q, "op": "WILDCARD"}]
+
+        allowed_sorts = {"endorsements", "downloads", "updatedAt", "createdAt"}
+        sort_field = sort_by if sort_by in allowed_sorts else "endorsements"
+        sort_list = [{sort_field: {"direction": "DESC"}}]
+
+        gql = """
+        query SearchMods($filter: ModsFilter, $sort: [ModsSort!], $count: Int, $offset: Int) {
+          mods(filter: $filter, sort: $sort, count: $count, offset: $offset) {
+            totalCount
+            nodes {
+              modId
+              gameId
+              name
+              summary
+              version
+              author
+              downloads
+              endorsements
+              thumbnailUrl
+              updatedAt
+            }
+          }
+        }
+        """
+        payload = json.dumps(
+            {
+                "query": gql,
+                "variables": {
+                    "filter": filter_obj,
+                    "sort": sort_list,
+                    "count": min(max(count, 1), 30),
+                    "offset": max(offset, 0),
+                },
+            }
+        ).encode("utf-8")
+
+        req = urllib.request.Request(
+            NEXUS_GRAPHQL_V2,
+            data=payload,
+            headers=self._headers(json_body=True),
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=20, context=get_ssl_context()) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+
+        mods_data = (body.get("data") or {}).get("mods") or {}
+        nodes = mods_data.get("nodes") or []
+        return {
+            "total_count": int(mods_data.get("totalCount") or 0),
+            "items": [
+                {
+                    "mod_id": int(n["modId"]),
+                    "name": str(n.get("name") or f"Mod #{n['modId']}"),
+                    "summary": str(n.get("summary") or ""),
+                    "version": str(n.get("version") or "1.0"),
+                    "author": str(n.get("author") or "Unknown"),
+                    "downloads": int(n.get("downloads") or 0),
+                    "endorsements": int(n.get("endorsements") or 0),
+                    "thumbnail_url": n.get("thumbnailUrl"),
+                }
+                for n in nodes
+                if n.get("modId") is not None
+            ],
+        }
+
+    def list_mod_files(self, domain_name: str, mod_id: int) -> list[dict[str, Any]]:
+        """
+        Lists active downloadable files for a mod via REST v1 (`files.json`).
+        Requires a Free or Premium Personal API Key.
+        """
+        if not self.api_key:
+            raise RuntimeError("Connect your Free Nexus Mods account first to view downloadable files.")
+
+        url = f"{NEXUS_REST_V1}/games/{domain_name}/mods/{mod_id}/files.json"
+        req = urllib.request.Request(url, headers=self._headers(), method="GET")
+        with urllib.request.urlopen(req, timeout=20, context=get_ssl_context()) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+
+        raw_files = body.get("files") or []
+        excluded_categories = {"ARCHIVED", "OLD_VERSION", "DELETED"}
+        active_files = [
+            f for f in raw_files
+            if str(f.get("category_name") or "").upper() not in excluded_categories
+        ]
+        if not active_files:
+            active_files = list(raw_files)
+
+        def sort_key(f: dict[str, Any]) -> tuple[int, int, int]:
+            is_prim = 0 if f.get("is_primary") else 1
+            cat = str(f.get("category_name") or "").upper()
+            cat_rank = 0 if cat == "MAIN" else (1 if cat in ("UPDATE", "OPTIONAL") else 2)
+            return (is_prim, cat_rank, -int(f.get("file_id") or 0))
+
+        active_files.sort(key=sort_key)
+        return [
+            {
+                "file_id": int(f["file_id"]),
+                "name": str(f.get("name") or f"File #{f['file_id']}"),
+                "version": str(f.get("version") or "1.0"),
+                "category_name": str(f.get("category_name") or "MAIN"),
+                "is_primary": bool(f.get("is_primary", False)),
+                "size_kb": int(f.get("size_kb") or f.get("size_in_bytes", 0) // 1024 or 0),
+                "description": str(f.get("description") or ""),
+                "web_download_url": self.build_free_download_page_url(
+                    domain_name, mod_id, int(f["file_id"])
+                ),
+            }
+            for f in active_files
+            if f.get("file_id") is not None
+        ]
+
+    def search_collections(
+        self,
+        domain_name: str,
+        query_text: str = "",
+        count: int = 10,
+    ) -> list[dict[str, Any]]:
+        """Browses or searches Nexus Collections for `domain_name` via GraphQL v2."""
+        clean_q = query_text.strip()
+        filter_obj: dict[str, Any] = {
+            "gameDomain": [{"value": domain_name, "op": "EQUALS"}],
+        }
+        if clean_q:
+            filter_obj["generalSearch"] = [{"value": clean_q, "op": "WILDCARD"}]
+
+        gql = """
+        query SearchCollections($filter: CollectionsSearchFilter, $count: Int) {
+          collectionsV2(
+            filter: $filter
+            sort: { endorsements: { direction: DESC } }
+            count: $count
+          ) {
+            nodes {
+              slug
+              name
+              summary
+              endorsements
+              totalDownloads
+              user { name }
+            }
+          }
+        }
+        """
+        payload = json.dumps(
+            {
+                "query": gql,
+                "variables": {"filter": filter_obj, "count": min(max(count, 1), 20)},
+            }
+        ).encode("utf-8")
+
+        req = urllib.request.Request(
+            NEXUS_GRAPHQL_V2,
+            data=payload,
+            headers=self._headers(json_body=True),
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=20, context=get_ssl_context()) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+
+        cols = ((body.get("data") or {}).get("collectionsV2") or {}).get("nodes") or []
+        return [
+            {
+                "slug": str(c.get("slug") or ""),
+                "name": str(c.get("name") or "Collection"),
+                "summary": str(c.get("summary") or ""),
+                "endorsements": int(c.get("endorsements") or 0),
+                "total_downloads": int(c.get("totalDownloads") or 0),
+                "author": str((c.get("user") or {}).get("name") or "Unknown"),
+            }
+            for c in cols
+            if c.get("slug")
+        ]
 
 
 def extract_and_apply_economy_mode(

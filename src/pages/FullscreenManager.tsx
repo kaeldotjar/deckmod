@@ -1,6 +1,7 @@
 import {
   ButtonItem,
   DialogButton,
+  DropdownItem,
   Focusable,
   Navigation,
   PanelSection,
@@ -13,16 +14,23 @@ import { FC, useEffect, useState } from "react";
 import {
   DetectedGame,
   InstalledMod,
+  NexusCollectionSearchItem,
+  NexusModFileItem,
+  NexusModSearchItem,
   PendingFomodSession,
   QrPairingSession,
   QueueItem,
   apiEnqueueCollection,
+  apiEnqueueSingleMod,
   apiGetDownloadQueue,
   apiGetMods,
+  apiGetNexusModFiles,
   apiGetPendingFomods,
   apiGetStatus,
   apiSaveNexusApiKey,
   apiScanGames,
+  apiSearchNexusCollections,
+  apiSearchNexusMods,
   apiSortLoadOrder,
   apiStartQrPairing,
   apiStopQrPairing,
@@ -31,13 +39,43 @@ import {
 } from "../api";
 import { FomodWizardModal } from "../components/FomodWizardModal";
 
+function formatCompactCount(num: number): string {
+  if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1)}M`;
+  if (num >= 1_000) return `${(num / 1_000).toFixed(1)}k`;
+  return String(num);
+}
+
+function formatFileSizeKb(kb: number): string {
+  if (!kb || kb <= 0) return "Size N/A";
+  if (kb >= 1024 * 1024) return `${(kb / (1024 * 1024)).toFixed(2)} GB`;
+  if (kb >= 1024) return `${(kb / 1024).toFixed(1)} MB`;
+  return `${kb} KB`;
+}
+
 export const FullscreenManager: FC = () => {
-  const [activeTab, setActiveTab] = useState<string>("queue");
+  const [activeTab, setActiveTab] = useState<string>("browse");
   const [games, setGames] = useState<DetectedGame[]>([]);
   const [selectedGame, setSelectedGame] = useState<DetectedGame | null>(null);
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [mods, setMods] = useState<InstalledMod[]>([]);
+
+  // Browse & Search Mods state
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [sortBy, setSortBy] = useState<string>("endorsements");
+  const [searchResults, setSearchResults] = useState<NexusModSearchItem[]>([]);
+  const [searchTotal, setSearchTotal] = useState<number>(0);
+  const [searchLoading, setSearchLoading] = useState<boolean>(false);
+  const [expandedModId, setExpandedModId] = useState<number | null>(null);
+  const [modFilesMap, setModFilesMap] = useState<Record<number, NexusModFileItem[]>>({});
+  const [loadingFilesModId, setLoadingFilesModId] = useState<number | null>(null);
+
+  // Collections state
   const [collectionSlug, setCollectionSlug] = useState<string>("");
+  const [collectionQuery, setCollectionQuery] = useState<string>("");
+  const [collectionsList, setCollectionsList] = useState<NexusCollectionSearchItem[]>([]);
+  const [collectionsLoading, setCollectionsLoading] = useState<boolean>(false);
+
+  // Account & QR state
   const [apiKeyInput, setApiKeyInput] = useState<string>("");
   const [userLabel, setUserLabel] = useState<string>("Not connected");
   const [qrSession, setQrSession] = useState<QrPairingSession | null>(null);
@@ -50,7 +88,39 @@ export const FullscreenManager: FC = () => {
   const formatError = (err: unknown): string =>
     err instanceof Error ? err.message : String(err);
 
-  const reloadAll = async () => {
+  const runModSearch = async (game: DetectedGame, queryText: string, sortField: string) => {
+    setSearchLoading(true);
+    setExpandedModId(null);
+    try {
+      const res = await apiSearchNexusMods(game.nexus_domain, queryText, sortField, 15, 0);
+      setSearchResults(res.items);
+      setSearchTotal(res.total_count);
+    } catch (err) {
+      toaster.toast({
+        title: "DeckMod: Search Error",
+        body: formatError(err),
+      });
+    } finally {
+      setSearchLoading(false);
+    }
+  };
+
+  const runCollectionSearch = async (game: DetectedGame, queryText: string) => {
+    setCollectionsLoading(true);
+    try {
+      const cols = await apiSearchNexusCollections(game.nexus_domain, queryText, 8);
+      setCollectionsList(cols);
+    } catch (err) {
+      toaster.toast({
+        title: "DeckMod: Collections Error",
+        body: formatError(err),
+      });
+    } finally {
+      setCollectionsLoading(false);
+    }
+  };
+
+  const reloadAll = async (preferredAppId?: number) => {
     try {
       const [status, detected, fomods] = await Promise.all([
         apiGetStatus(),
@@ -64,7 +134,9 @@ export const FullscreenManager: FC = () => {
         );
       }
       setGames(detected);
-      const active = selectedGame ?? detected[0] ?? null;
+      const targetId = preferredAppId ?? selectedGame?.app_id;
+      const active =
+        detected.find((g) => g.app_id === targetId) ?? detected[0] ?? null;
       setSelectedGame(active);
       if (active) {
         const [q, m] = await Promise.all([
@@ -73,28 +145,12 @@ export const FullscreenManager: FC = () => {
         ]);
         setQueue(q);
         setMods(m);
+        if (searchResults.length === 0 || preferredAppId !== undefined) {
+          void runModSearch(active, searchQuery, sortBy);
+        }
       }
     } catch (err) {
       setQrError(`Backend error: ${formatError(err)}`);
-    }
-  };
-
-  const handleStartQr = async () => {
-    if (qrLoading) return;
-    setQrLoading(true);
-    setQrError("");
-    try {
-      const sess = await apiStartQrPairing();
-      setQrSession(sess);
-    } catch (err) {
-      const msg = formatError(err);
-      setQrError(`Failed to start QR Code server: ${msg}`);
-      toaster.toast({
-        title: "DeckMod: QR Pairing Error",
-        body: msg,
-      });
-    } finally {
-      setQrLoading(false);
     }
   };
 
@@ -120,6 +176,72 @@ export const FullscreenManager: FC = () => {
       void apiStopQrPairing();
     };
   }, []);
+
+  const handleToggleModFiles = async (mod: NexusModSearchItem) => {
+    if (!selectedGame) return;
+    if (expandedModId === mod.mod_id) {
+      setExpandedModId(null);
+      return;
+    }
+    setExpandedModId(mod.mod_id);
+    if (modFilesMap[mod.mod_id]) return;
+
+    setLoadingFilesModId(mod.mod_id);
+    try {
+      const files = await apiGetNexusModFiles(selectedGame.nexus_domain, mod.mod_id);
+      setModFilesMap((prev) => ({ ...prev, [mod.mod_id]: files }));
+    } catch (err) {
+      toaster.toast({
+        title: "DeckMod: Could Not Load Files",
+        body: formatError(err),
+      });
+    } finally {
+      setLoadingFilesModId(null);
+    }
+  };
+
+  const handleDownloadModFile = async (mod: NexusModSearchItem, file: NexusModFileItem) => {
+    if (!selectedGame) return;
+    try {
+      const displayName =
+        file.name && file.name.toLowerCase() !== mod.name.toLowerCase()
+          ? `${mod.name} (${file.name})`
+          : mod.name;
+      const res = await apiEnqueueSingleMod(
+        selectedGame.app_id,
+        selectedGame.nexus_domain,
+        mod.mod_id,
+        file.file_id,
+        displayName
+      );
+      await reloadAll(selectedGame.app_id);
+      Navigation.NavigateToExternalWeb(res.web_download_url);
+    } catch (err) {
+      toaster.toast({
+        title: "DeckMod: Queue Error",
+        body: formatError(err),
+      });
+    }
+  };
+
+  const handleStartQr = async () => {
+    if (qrLoading) return;
+    setQrLoading(true);
+    setQrError("");
+    try {
+      const sess = await apiStartQrPairing();
+      setQrSession(sess);
+    } catch (err) {
+      const msg = formatError(err);
+      setQrError(`Failed to start QR Code server: ${msg}`);
+      toaster.toast({
+        title: "DeckMod: QR Pairing Error",
+        body: msg,
+      });
+    } finally {
+      setQrLoading(false);
+    }
+  };
 
   const nextPendingItem = queue.find((q) => q.status === "awaiting_user_click") ?? null;
 
@@ -156,74 +278,371 @@ export const FullscreenManager: FC = () => {
         />
       )}
 
+      {games.length > 0 && (
+        <div style={{ marginBottom: "8px" }}>
+          <DropdownItem
+            label="Active Game"
+            rgOptions={games.map((g) => ({
+              label: `${g.name} [${g.storage_medium.toUpperCase()}]`,
+              data: g.app_id,
+            }))}
+            selectedOption={selectedGame?.app_id ?? games[0].app_id}
+            onChange={(opt) => {
+              const nextId = Number(opt.data);
+              void reloadAll(nextId);
+            }}
+          />
+        </div>
+      )}
+
       <Tabs
         activeTab={activeTab}
-        onShowTab={(tabId: string) => setActiveTab(tabId)}
+        onShowTab={(tabId: string) => {
+          setActiveTab(tabId);
+          if (tabId === "queue" && selectedGame && collectionsList.length === 0) {
+            void runCollectionSearch(selectedGame, collectionQuery);
+          }
+        }}
         tabs={[
           {
-            id: "queue",
-            title: `Free Queue & Collections (${queue.length})`,
+            id: "browse",
+            title: "Browse & Search",
             content: (
-              <PanelSection title="Guided Download Without Premium Account">
-                {selectedGame && (
+              <PanelSection
+                title={
+                  selectedGame
+                    ? `Nexus Mods Catalog — ${selectedGame.name}`
+                    : "No Installed Moddable Game Detected"
+                }
+              >
+                {!selectedGame ? (
                   <PanelSectionRow>
-                    <TextField
-                      label={`Collection Slug (${selectedGame.nexus_domain})`}
-                      value={collectionSlug}
-                      onChange={(e) => setCollectionSlug(e.target.value)}
-                    />
-                  </PanelSectionRow>
-                )}
-
-                {selectedGame && (
-                  <PanelSectionRow>
-                    <ButtonItem
-                      layout="below"
-                      onClick={() => {
-                        if (!collectionSlug.trim()) return;
-                        void apiEnqueueCollection(
-                          selectedGame.app_id,
-                          selectedGame.nexus_domain,
-                          collectionSlug.trim()
-                        )
-                          .then((res) => {
-                            toaster.toast({
-                              title: "DeckMod: Collection Loaded",
-                              body: `${res.queued_count} mod(s) added to queue.`,
-                            });
-                            return reloadAll();
-                          })
-                          .catch((err) => {
-                            toaster.toast({
-                              title: "DeckMod: Collection Error",
-                              body: formatError(err),
-                            });
-                          });
-                      }}
-                    >
-                      Load Collection into Pausable Queue
-                    </ButtonItem>
-                  </PanelSectionRow>
-                )}
-
-                {nextPendingItem ? (
-                  <PanelSectionRow>
-                    <ButtonItem
-                      layout="below"
-                      description={`Next in queue: ${nextPendingItem.mod_name}. Click 'Slow Download' in Steam's browser; DeckMod captures the nxm:// link automatically!`}
-                      onClick={() => {
-                        Navigation.NavigateToExternalWeb(nextPendingItem.web_download_url);
-                      }}
-                    >
-                      Open Official Page (Slow Download)
-                    </ButtonItem>
+                    <div>
+                      Install a supported Steam game on internal SSD or MicroSD, then tap
+                      Rescan Games in the Account tab.
+                    </div>
                   </PanelSectionRow>
                 ) : (
-                  <PanelSectionRow>
-                    <div>No mods currently awaiting manual click.</div>
-                  </PanelSectionRow>
+                  <>
+                    <PanelSectionRow>
+                      <TextField
+                        label="Search Mod Name or Mod ID (leave blank for Top Mods)"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                      />
+                    </PanelSectionRow>
+
+                    <PanelSectionRow>
+                      <DropdownItem
+                        label="Sort By"
+                        rgOptions={[
+                          { label: "Most Endorsed", data: "endorsements" },
+                          { label: "Most Downloaded", data: "downloads" },
+                          { label: "Recently Updated", data: "updatedAt" },
+                          { label: "Newest Releases", data: "createdAt" },
+                        ]}
+                        selectedOption={sortBy}
+                        onChange={(opt) => {
+                          const nextSort = String(opt.data);
+                          setSortBy(nextSort);
+                          void runModSearch(selectedGame, searchQuery, nextSort);
+                        }}
+                      />
+                    </PanelSectionRow>
+
+                    <PanelSectionRow>
+                      <ButtonItem
+                        layout="below"
+                        disabled={searchLoading}
+                        onClick={() => {
+                          void runModSearch(selectedGame, searchQuery, sortBy);
+                        }}
+                      >
+                        {searchLoading
+                          ? "Searching Nexus Mods..."
+                          : searchQuery.trim()
+                          ? `Search "${searchQuery.trim()}"`
+                          : "Show Top Mods"}
+                      </ButtonItem>
+                    </PanelSectionRow>
+
+                    <PanelSectionRow>
+                      <div style={{ fontSize: "12px", color: "#8f98a0" }}>
+                        {searchLoading
+                          ? "Loading catalog..."
+                          : `Showing ${searchResults.length} of ${formatCompactCount(
+                              searchTotal
+                            )} mods`}
+                      </div>
+                    </PanelSectionRow>
+
+                    {searchResults.map((mod) => {
+                      const isExpanded = expandedModId === mod.mod_id;
+                      const files = modFilesMap[mod.mod_id] ?? [];
+                      const isLoadingFiles = loadingFilesModId === mod.mod_id;
+
+                      return (
+                        <PanelSectionRow key={mod.mod_id}>
+                          <div
+                            style={{
+                              background: "#16202d",
+                              borderRadius: "12px",
+                              padding: "14px",
+                              width: "100%",
+                              marginBottom: "6px",
+                              border: isExpanded
+                                ? "1px solid #1a9fff"
+                                : "1px solid transparent",
+                            }}
+                          >
+                            <Focusable
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                gap: "14px",
+                              }}
+                            >
+                              <div style={{ flex: 1 }}>
+                                <div style={{ fontSize: "16px", fontWeight: 700, color: "#fff" }}>
+                                  {mod.name}{" "}
+                                  <span style={{ fontSize: "12px", color: "#66c0f4" }}>
+                                    v{mod.version}
+                                  </span>
+                                </div>
+                                <div
+                                  style={{
+                                    fontSize: "12px",
+                                    color: "#8f98a0",
+                                    margin: "3px 0 6px 0",
+                                  }}
+                                >
+                                  by {mod.author} &bull; {formatCompactCount(mod.endorsements)}{" "}
+                                  endorsements &bull; {formatCompactCount(mod.downloads)} downloads
+                                </div>
+                                {mod.summary && (
+                                  <div
+                                    style={{
+                                      fontSize: "13px",
+                                      color: "#c7d5e0",
+                                      lineHeight: 1.35,
+                                    }}
+                                  >
+                                    {mod.summary}
+                                  </div>
+                                )}
+                              </div>
+
+                              <DialogButton
+                                style={{ width: "170px", minWidth: "170px" }}
+                                onClick={() => void handleToggleModFiles(mod)}
+                              >
+                                {isExpanded ? "Hide Files" : "Select File"}
+                              </DialogButton>
+                            </Focusable>
+
+                            {isExpanded && (
+                              <div
+                                style={{
+                                  marginTop: "12px",
+                                  paddingTop: "10px",
+                                  borderTop: "1px solid #2a475e",
+                                }}
+                              >
+                                {isLoadingFiles ? (
+                                  <div style={{ fontSize: "13px", color: "#66c0f4" }}>
+                                    Fetching downloadable files from Nexus...
+                                  </div>
+                                ) : files.length === 0 ? (
+                                  <div style={{ fontSize: "13px", color: "#8f98a0" }}>
+                                    No active files found for this mod.
+                                  </div>
+                                ) : (
+                                  files.slice(0, 6).map((f) => (
+                                    <Focusable
+                                      key={f.file_id}
+                                      style={{
+                                        display: "flex",
+                                        justifyContent: "space-between",
+                                        alignItems: "center",
+                                        gap: "12px",
+                                        background: "#0e141b",
+                                        borderRadius: "8px",
+                                        padding: "10px 12px",
+                                        marginBottom: "8px",
+                                      }}
+                                    >
+                                      <div style={{ flex: 1 }}>
+                                        <div style={{ fontSize: "14px", fontWeight: 600 }}>
+                                          [{f.category_name}] {f.name} (v{f.version})
+                                        </div>
+                                        <div style={{ fontSize: "12px", color: "#8f98a0" }}>
+                                          {formatFileSizeKb(f.size_kb)}
+                                          {f.description ? ` • ${f.description.slice(0, 80)}` : ""}
+                                        </div>
+                                      </div>
+                                      <DialogButton
+                                        style={{
+                                          width: "180px",
+                                          minWidth: "180px",
+                                          background: "#1a9fff",
+                                          color: "#fff",
+                                        }}
+                                        onClick={() => void handleDownloadModFile(mod, f)}
+                                      >
+                                        Slow Download
+                                      </DialogButton>
+                                    </Focusable>
+                                  ))
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </PanelSectionRow>
+                      );
+                    })}
+                  </>
                 )}
               </PanelSection>
+            ),
+          },
+          {
+            id: "queue",
+            title: `Queue & Collections (${queue.length})`,
+            content: (
+              <>
+                <PanelSection title="Free-Account Guided Download Queue">
+                  {nextPendingItem ? (
+                    <PanelSectionRow>
+                      <ButtonItem
+                        layout="below"
+                        description={`Next in queue: ${nextPendingItem.mod_name}. Click 'Slow Download' in Steam's browser; DeckMod captures the nxm:// link automatically!`}
+                        onClick={() => {
+                          Navigation.NavigateToExternalWeb(nextPendingItem.web_download_url);
+                        }}
+                      >
+                        Open Official Page (Slow Download)
+                      </ButtonItem>
+                    </PanelSectionRow>
+                  ) : (
+                    <PanelSectionRow>
+                      <div>No mods currently awaiting manual click.</div>
+                    </PanelSectionRow>
+                  )}
+                </PanelSection>
+
+                {selectedGame && (
+                  <PanelSection title={`Browse Collections — ${selectedGame.name}`}>
+                    <PanelSectionRow>
+                      <TextField
+                        label="Search Collections by Name (or leave blank for Top Collections)"
+                        value={collectionQuery}
+                        onChange={(e) => setCollectionQuery(e.target.value)}
+                      />
+                    </PanelSectionRow>
+                    <PanelSectionRow>
+                      <ButtonItem
+                        layout="below"
+                        disabled={collectionsLoading}
+                        onClick={() => void runCollectionSearch(selectedGame, collectionQuery)}
+                      >
+                        {collectionsLoading ? "Loading Collections..." : "Search Collections"}
+                      </ButtonItem>
+                    </PanelSectionRow>
+
+                    {collectionsList.map((col) => (
+                      <PanelSectionRow key={col.slug}>
+                        <Focusable
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: "12px",
+                            background: "#16202d",
+                            borderRadius: "10px",
+                            padding: "12px",
+                            width: "100%",
+                          }}
+                        >
+                          <div style={{ flex: 1 }}>
+                            <div style={{ fontSize: "15px", fontWeight: 700 }}>{col.name}</div>
+                            <div style={{ fontSize: "12px", color: "#8f98a0", margin: "2px 0 4px 0" }}>
+                              by {col.author} &bull; {formatCompactCount(col.endorsements)}{" "}
+                              endorsements &bull; slug: {col.slug}
+                            </div>
+                            {col.summary && (
+                              <div style={{ fontSize: "12px", color: "#c7d5e0" }}>
+                                {col.summary.slice(0, 140)}
+                              </div>
+                            )}
+                          </div>
+                          <DialogButton
+                            style={{ width: "170px", minWidth: "170px" }}
+                            onClick={() => {
+                              void apiEnqueueCollection(
+                                selectedGame.app_id,
+                                selectedGame.nexus_domain,
+                                col.slug
+                              )
+                                .then((res) => {
+                                  toaster.toast({
+                                    title: "DeckMod: Collection Queued",
+                                    body: `${res.queued_count} mod(s) added to pausable queue.`,
+                                  });
+                                  return reloadAll(selectedGame.app_id);
+                                })
+                                .catch((err) => {
+                                  toaster.toast({
+                                    title: "DeckMod: Collection Error",
+                                    body: formatError(err),
+                                  });
+                                });
+                            }}
+                          >
+                            Queue Collection
+                          </DialogButton>
+                        </Focusable>
+                      </PanelSectionRow>
+                    ))}
+
+                    <PanelSectionRow>
+                      <TextField
+                        label={`Or Enter Collection Slug Directly (${selectedGame.nexus_domain})`}
+                        value={collectionSlug}
+                        onChange={(e) => setCollectionSlug(e.target.value)}
+                      />
+                    </PanelSectionRow>
+                    <PanelSectionRow>
+                      <ButtonItem
+                        layout="below"
+                        onClick={() => {
+                          if (!collectionSlug.trim()) return;
+                          void apiEnqueueCollection(
+                            selectedGame.app_id,
+                            selectedGame.nexus_domain,
+                            collectionSlug.trim()
+                          )
+                            .then((res) => {
+                              toaster.toast({
+                                title: "DeckMod: Collection Loaded",
+                                body: `${res.queued_count} mod(s) added to queue.`,
+                              });
+                              return reloadAll(selectedGame.app_id);
+                            })
+                            .catch((err) => {
+                              toaster.toast({
+                                title: "DeckMod: Collection Error",
+                                body: formatError(err),
+                              });
+                            });
+                        }}
+                      >
+                        Load Collection by Slug
+                      </ButtonItem>
+                    </PanelSectionRow>
+                  </PanelSection>
+                )}
+              </>
             ),
           },
           {
@@ -296,7 +715,7 @@ export const FullscreenManager: FC = () => {
           },
           {
             id: "account",
-            title: "Nexus Account & Games",
+            title: "Account & Games",
             content: (
               <PanelSection title={`Nexus Mods Status: ${userLabel}`}>
                 {qrError && (
@@ -346,7 +765,9 @@ export const FullscreenManager: FC = () => {
                       }}
                     >
                       <svg
-                        viewBox={`0 0 ${qrSession.qr_viewbox_size || 37} ${qrSession.qr_viewbox_size || 37}`}
+                        viewBox={`0 0 ${qrSession.qr_viewbox_size || 37} ${
+                          qrSession.qr_viewbox_size || 37
+                        }`}
                         shapeRendering="crispEdges"
                         role="img"
                         aria-label="Wi-Fi Pairing QR Code"
@@ -382,11 +803,20 @@ export const FullscreenManager: FC = () => {
                           {qrSession.pin}
                         </div>
                         <div style={{ fontSize: "13px", lineHeight: 1.45, marginBottom: "6px" }}>
-                          1. Connect your phone to the same Wi-Fi ({qrSession.lan_ip})<br />
-                          2. Point your camera at the QR Code<br />
+                          1. Connect your phone to the same Wi-Fi ({qrSession.lan_ip})
+                          <br />
+                          2. Point your camera at the QR Code
+                          <br />
                           3. Tap Open Nexus, copy your Personal API Key, and submit!
                         </div>
-                        <div style={{ fontSize: "11px", color: "#8f98a0", marginBottom: "10px", wordBreak: "break-all" }}>
+                        <div
+                          style={{
+                            fontSize: "11px",
+                            color: "#8f98a0",
+                            marginBottom: "10px",
+                            wordBreak: "break-all",
+                          }}
+                        >
                           Direct URL: {qrSession.url}
                         </div>
                         <DialogButton
@@ -461,10 +891,16 @@ export const FullscreenManager: FC = () => {
                 )}
 
                 <PanelSectionRow>
+                  <ButtonItem layout="below" onClick={() => void reloadAll()}>
+                    Rescan Installed SteamOS Games
+                  </ButtonItem>
+                </PanelSectionRow>
+
+                <PanelSectionRow>
                   <div>
-                    Detected games on SteamOS:{" "}
+                    Detected games on SteamOS ({games.length}):{" "}
                     {games.map((g) => `${g.name} [${g.storage_medium}]`).join(", ") ||
-                      "No supported games detected yet"}
+                      "No moddable Steam games detected yet"}
                   </div>
                 </PanelSectionRow>
               </PanelSection>
